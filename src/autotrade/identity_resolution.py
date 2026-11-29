@@ -527,7 +527,7 @@ def create_vehicle_resolution_case(
                 """,
                 (case_id,),
             )
-            _insert_decision(
+            decision_id = _insert_decision(
                 connection,
                 resolution_case_id=case_id,
                 outcome="conflict",
@@ -536,6 +536,13 @@ def create_vehicle_resolution_case(
                 rationale=rationale,
                 decision_source="automatic",
                 metadata={"verified_target_ids": [str(value) for value in sorted(verified_targets, key=str)]},
+            )
+            _record_resolution_case_event(
+                connection,
+                resolution_case_id=case_id,
+                event_type="identity.vehicle_resolution.conflict",
+                actor_id=UUID(actor.participant_id),
+                payload={"decision_id": str(decision_id), "rationale": rationale},
             )
             result = {
                 "resolution_case_id": str(case_id),
