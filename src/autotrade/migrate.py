@@ -12,11 +12,28 @@ MIGRATION_PATTERN = re.compile(r"^\d{4}_[a-z0-9_]+\.sql$")
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "database" / "migrations"
 
 
-def apply_migrations(database_url: str | None = None) -> list[str]:
+def apply_migrations(
+    database_url: str | None = None,
+    *,
+    target_version: str | None = None,
+) -> list[str]:
+    """Apply migrations through target_version, or all migrations when omitted.
+
+    target_version is an exact migration filename. It exists primarily to let
+    upgrade tests construct a known prior schema without duplicating runner logic.
+    """
     conninfo = database_url or get_settings().database_url
     migration_files = sorted(
         path for path in MIGRATIONS_DIR.iterdir() if MIGRATION_PATTERN.fullmatch(path.name)
     )
+    if target_version is not None:
+        target_index = next(
+            (index for index, path in enumerate(migration_files) if path.name == target_version),
+            None,
+        )
+        if target_index is None:
+            raise ValueError(f"Unknown migration target: {target_version}")
+        migration_files = migration_files[: target_index + 1]
     applied_now: list[str] = []
 
     with psycopg.connect(conninfo, autocommit=True) as connection:
