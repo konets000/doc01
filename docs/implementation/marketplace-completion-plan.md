@@ -1,7 +1,7 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Audit baseline:** `main` at `8db5dbc5a4a51ca5dc554071f217613ec3389fcc`  
+**Current baseline:** `main` at `21897562fa5901ad5f10d8bb9c49ee81e5ddefd0`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
@@ -12,10 +12,38 @@ This plan turns the current foundation into an operational marketplace. It delib
 - **WP-01 initial slice merged:** database-backed platform roles, organization memberships, invitations, acceptance, scoped grants and revocation; seller mandates require immutable principal consent.
 - **WP-02 initial slice merged:** current relationship-based vehicle-passport policy, privacy projections, revocable contributor grants and access audit events.
 - **WP-03 initial slice merged:** assertion-bound PDF/image uploads, SHA-256 and immutable version metadata, private quarantine/local storage, ClamAV scanning, restricted downloads and clean-evidence-required verification.
-- **WP-04 initial slice in this branch:** canonical identifier normalization, deterministic/explainable candidate matching, reviewer decisions, evidence-backed identifier verification, immutable verified-assignment provenance and one-hop canonical redirects.
+- **WP-04 initial slice merged in PR #23:** canonical identifier normalization, deterministic/explainable candidate matching, reviewer decisions, evidence-backed identifier verification, immutable verified-assignment provenance and one-hop canonical redirects.
 
 These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations. WP-04 still needs manufacturer/registry adapters, jurisdiction-specific identifier rules, match-score calibration, dual review for high-risk merges and canonical-ID integration across future commercial domains.
 
+
+## Current execution state — baseline 29 November 2026
+
+The current main branch includes the initial implementation slices from WP-01 through WP-04. The older work-package task descriptions below remain the target contracts, but tasks already delivered by PRs #20–23 should not be repeated. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
+
+| Package | Delivered in main | Remaining emphasis |
+|---|---|---|
+| WP-00 | Existing CI runs Ruff, migrations and PostgreSQL tests | Migration upgrade tests, API conventions, focused tests, security checks and release discipline |
+| WP-01 | PR #20: memberships, invitations, scoped grants, revocation, principal mandate consent | Production bootstrap/recovery, organization representation, notification delivery, residual separation-of-duties coverage |
+| WP-02 | PR #21: current relationship-based passport policy, privacy projections, contributor grants and access audit | Public listing disclosure projection, professional resource scopes and expanded policy tests |
+| WP-03 | PR #22: quarantine-first assertion-bound upload, integrity, ClamAV scanning and evidence-backed verification | Production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
+| WP-04 | PR #23: identifier intake, explainable conservative matching, reviewer decisions, evidence-backed verification and canonical redirects | Provider/jurisdiction rules, empirical calibration, dual review and canonical-ID adoption by future domains |
+| WP-05 | Catalog schema and limited API foundation | Stewardship, provider ingestion, reconciliation and publication |
+| WP-06 | Inventory position creation/listing and initial authority guard | Full lifecycle, availability transitions, revocation effects and concurrency |
+| WP-07 | Append-only event records and local runtime | Transactional outbox, workers, operations, monitoring and recovery |
+| WP-08–13 | Not yet implemented | Commercial supply through completed transaction |
+| WP-14–16 | Not yet implemented | Market intelligence, technical knowledge and international expansion |
+
+## Recommended immediate execution sequence
+
+1. **WP-00:** establish migration-upgrade coverage, API conventions and focused authorization/concurrency tests. Keep this bounded; do not turn it into a tooling project.
+2. **WP-05:** implement catalog stewardship and a provenance-preserving import/reconciliation path. Select initial sources only after checking coverage, licensing and permitted use.
+3. **WP-06:** implement inventory state transitions and availability. Future commercial eligibility must synchronously reject expired/revoked authority; asynchronous events may reconcile downstream projections but must not be the only protection.
+4. **WP-07:** implement durable outbox/worker semantics and production operational controls before public traffic or external side effects.
+5. **WP-08:** implement offers, immutable offer versions and listing publication.
+6. **WP-09/WP-10:** build the seller/buyer/admin application and discovery. UI prototypes may begin while backend contracts stabilize, but buyer search must use actual publication and eligibility state.
+
+WP-05 and WP-06 can proceed in parallel. WP-00 should improve delivery confidence without blocking their domain design. Residual WP-01–04 work should be pulled forward only when a concrete safety or product dependency requires it.
 
 ## 1. Product completion targets
 
@@ -375,15 +403,7 @@ Acceptance:
 
 ## 4. Recommended first implementation sprint
 
-Do not begin offers/listings on top of unresolved authorization or evidence gaps. The first implementation batch should be:
-
-1. WP-01: settle and implement participant/organization authorization and mandate consent.
-2. WP-02: fix passport/resource authorization and confidentiality.
-3. WP-03: define and implement the first secure evidence artifact path.
-4. WP-04: implement the first deterministic vehicle identity-resolution workflow.
-5. WP-00: add the missing negative/security/migration tests for these changes.
-
-WP-05 and WP-06 can progress in parallel once their permission and evidence contracts are stable. WP-07 should be completed before asynchronous provider integrations and public production operation.
+This section is retained as a record of the original pre-PR #20–23 sprint proposal. It has been superseded by **Current execution state — baseline 29 November 2026** near the beginning of this document. Do not restart WP-01–04 from scratch; execute their residual scope and prioritize WP-00, WP-05 and WP-06.
 
 ## 5. Global API and data conventions
 
