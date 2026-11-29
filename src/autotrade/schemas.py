@@ -297,3 +297,66 @@ class VehicleIdentityMergeCreate(APIModel):
 class IdentifierVerification(APIModel):
     evidence_assertion_id: UUID
     notes: str = Field(min_length=12, max_length=2000)
+
+
+class CatalogProviderCreate(APIModel):
+    provider_code: str = Field(min_length=2, max_length=63, pattern=r"^[a-z0-9][a-z0-9_-]{1,62}$")
+    display_name: str = Field(min_length=2, max_length=180)
+    source_type: Literal[
+        "dealer_feed",
+        "government_registry",
+        "manufacturer",
+        "inspection_provider",
+        "insurance_provider",
+        "marketplace",
+        "other",
+    ]
+    source_url: HttpUrl | None = None
+
+
+class ProviderUsagePolicyCreate(APIModel):
+    license_name: str = Field(min_length=2, max_length=180)
+    license_url: HttpUrl | None = None
+    terms_url: HttpUrl
+    terms_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    collection_allowed: bool
+    storage_allowed: bool
+    normalization_allowed: bool
+    display_allowed: bool
+    redistribution_allowed: bool
+    attribution_required: bool = False
+    attribution_text: str | None = Field(default=None, max_length=1000)
+    retention_days: int | None = Field(default=None, ge=1, le=36500)
+    jurisdiction_ids: list[UUID] = Field(min_length=1, max_length=200)
+    effective_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    effective_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> "ProviderUsagePolicyCreate":
+        _check_aware_range(self.effective_from, self.effective_until)
+        if len(set(self.jurisdiction_ids)) != len(self.jurisdiction_ids):
+            raise ValueError("jurisdiction_ids must not contain duplicates.")
+        if self.attribution_required and not (self.attribution_text or "").strip():
+            raise ValueError("attribution_text is required when attribution_required is true.")
+        if not self.attribution_required and self.attribution_text is not None:
+            raise ValueError("attribution_text must be omitted when attribution is not required.")
+        return self
+
+
+class ProviderUsagePolicyDecision(APIModel):
+    decision: Literal["approved", "rejected", "revoked"]
+    rationale: str = Field(min_length=12, max_length=2000)
+
+
+class ProviderMappingVersionCreate(APIModel):
+    adapter_name: str = Field(min_length=2, max_length=120)
+    adapter_version: str = Field(min_length=1, max_length=80)
+    provider_schema_version: str | None = Field(default=None, max_length=120)
+    mapping_version: str = Field(min_length=1, max_length=80)
+    mapping_definition: dict[str, Any] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_mapping(self) -> "ProviderMappingVersionCreate":
+        if not self.mapping_definition:
+            raise ValueError("mapping_definition cannot be empty.")
+        return self
