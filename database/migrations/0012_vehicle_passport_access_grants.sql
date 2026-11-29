@@ -73,3 +73,39 @@ $$;
 CREATE TRIGGER vehicle_access_grant_event_capture
     AFTER INSERT OR UPDATE OF access_status ON identity.vehicle_access_grant
     FOR EACH ROW EXECUTE FUNCTION identity.capture_vehicle_access_grant_event();
+
+
+CREATE FUNCTION identity.prevent_vehicle_access_grant_rewrite() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(
+        NEW.vehicle_id,
+        NEW.participant_id,
+        NEW.access_level,
+        NEW.valid_during,
+        NEW.granted_by,
+        NEW.created_at
+    ) IS DISTINCT FROM ROW(
+        OLD.vehicle_id,
+        OLD.participant_id,
+        OLD.access_level,
+        OLD.valid_during,
+        OLD.granted_by,
+        OLD.created_at
+    ) THEN
+        RAISE EXCEPTION 'Vehicle access grant scope and provenance are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+
+    IF OLD.access_status <> 'active' OR NEW.access_status <> 'revoked' THEN
+        RAISE EXCEPTION 'A vehicle access grant can only transition once from active to revoked'
+            USING ERRCODE = '55000';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER vehicle_access_grant_revoke_only
+    BEFORE UPDATE ON identity.vehicle_access_grant
+    FOR EACH ROW EXECUTE FUNCTION identity.prevent_vehicle_access_grant_rewrite();
