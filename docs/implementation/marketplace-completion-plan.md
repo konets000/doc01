@@ -1,7 +1,7 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Current baseline:** `main` at `79a9b0f6ea2fafc3f14be71ed931c69acf042484`  
+**Current baseline:** `main` at `86aa9805a8645b8f63d9214ed3ff2ff41420fc8e`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
@@ -23,7 +23,7 @@ These are initial slices, not declarations that the work packages are complete. 
 
 ## Current execution state — baseline 29 November 2026
 
-The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29, #31 and #34 should not be repeated; finish the remaining duplicate-position, reconciliation and transaction-owned state work. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
+The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29, #31, #34 and #36 should not be repeated; finish the remaining duplicate-position, reconciliation and transaction-owned state work. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
 
 | Package | Delivered in main | Remaining emphasis |
 |---|---|---|
