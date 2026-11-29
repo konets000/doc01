@@ -156,7 +156,7 @@ def _candidate_hits(
               JOIN identity.vehicle_identifier_assignment assignment
                 USING (identifier_id)
              WHERE identifier.identifier_type = %s
-               AND identifier.issuing_authority = %s
+               AND lower(btrim(identifier.issuing_authority)) = %s
                AND identifier.jurisdiction_id IS NOT DISTINCT FROM %s
                AND identifier.normalized_value = %s
                AND assignment.verification_status IN ('verified', 'unverified', 'disputed')
@@ -260,6 +260,27 @@ def _get_or_create_identifier_id(
     connection: Connection,
     identifier: NormalizedIdentifier,
 ) -> UUID:
+    existing = connection.execute(
+        """
+        SELECT identifier_id
+          FROM identity.vehicle_identifier
+         WHERE identifier_type = %s
+           AND lower(btrim(issuing_authority)) = %s
+           AND jurisdiction_id IS NOT DISTINCT FROM %s
+           AND normalized_value = %s
+         ORDER BY created_at, identifier_id
+         LIMIT 1
+        """,
+        (
+            identifier.identifier_type,
+            identifier.issuing_authority,
+            identifier.jurisdiction_id,
+            identifier.normalized_value,
+        ),
+    ).fetchone()
+    if existing is not None:
+        return existing["identifier_id"]
+
     inserted = connection.execute(
         """
         INSERT INTO identity.vehicle_identifier
@@ -285,9 +306,11 @@ def _get_or_create_identifier_id(
         SELECT identifier_id
           FROM identity.vehicle_identifier
          WHERE identifier_type = %s
-           AND issuing_authority = %s
+           AND lower(btrim(issuing_authority)) = %s
            AND jurisdiction_id IS NOT DISTINCT FROM %s
            AND normalized_value = %s
+         ORDER BY created_at, identifier_id
+         LIMIT 1
         """,
         (
             identifier.identifier_type,
@@ -751,7 +774,7 @@ def _get_current_verified_targets(
               JOIN identity.vehicle_identifier_assignment assignment
                 USING (identifier_id)
              WHERE identifier.identifier_type = %s
-               AND identifier.issuing_authority = %s
+               AND lower(btrim(identifier.issuing_authority)) = %s
                AND identifier.jurisdiction_id IS NOT DISTINCT FROM %s
                AND identifier.normalized_value = %s
                AND assignment.verification_status = 'verified'
