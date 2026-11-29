@@ -1,8 +1,8 @@
 # DOC01 current main-branch implementation audit — 2026-11-29
 
-**Baseline commit:** `1f09e05003d86397c03dbf2c91428193a54dba5a`  
+**Baseline commit:** `b1a98b7f50415e8765805b4d0422d429a3a02eed`  
 **Baseline branch:** `main`  
-**Latest main CI:** [Run #54 — passed](https://github.com/konets000/doc01/actions/runs/46320561862)  
+**Latest main CI:** [Run #57 — passed](https://github.com/konets000/doc01/actions/runs/46320735773)  
 **Architecture:** Python 3.12+, FastAPI modular monolith, PostgreSQL 16, ordered SQL migrations  
 **Audit type:** static repository and merged-PR review, cross-checked against the latest CI result
 
@@ -10,7 +10,7 @@
 
 DOC01 has moved beyond the original foundation described in the earlier audit. Nine implementation changes have since merged: participant and organization access governance (PR #20), current vehicle-passport access and privacy projections (PR #21), quarantine-first evidence ingestion (PR #22), deterministic vehicle identity resolution (PR #23), catalog write authorization (PR #25), canonical catalog read APIs (PR #26), the catalog ingestion/reconciliation architecture decision (PR #27), the auditable inventory lifecycle/mandate-revocation slice (PR #29), and the attributable inventory cost ledger with append-only corrections (PR #31).
 
-The current main branch contains 18 ordered migrations and a working API foundation. Canonical catalog mutations require the database-backed catalog-admin role; query endpoints cover the core catalog hierarchy. Inventory now supports audited position/availability transitions, principal mandate revocation, live commercial-eligibility checks, seller-scoped cost creation/history and append-only cost corrections. The latest main CI run (#54) passed lint, migration application and PostgreSQL integration tests.
+The current main branch contains 18 ordered migrations and a working API foundation. Canonical catalog mutations require the database-backed catalog-admin role; query endpoints cover the core catalog hierarchy. Inventory now supports audited position/availability transitions, principal mandate revocation, live commercial-eligibility checks, seller-scoped cost creation/history and append-only cost corrections. ADR-0007 defines the policy for exclusive mandates across canonical vehicle identities; database-level serialization and enforcement remain unimplemented. The latest main CI run (#57) passed lint, migration application and PostgreSQL integration tests.
 
 **DOC01 is still not a usable marketplace.** There is no end-user frontend, commercial offer/listing workflow, public buyer discovery, messaging, negotiation, reservation, payment, handover or completed transaction workflow. Several remaining foundation capabilities are still partial. The next phase should complete catalog governance and inventory lifecycle while establishing release discipline—not rebuild work already merged.
 
@@ -18,9 +18,9 @@ This audit supersedes the earlier [pre-hardening foundation audit](2026-11-found
 
 ## Scope and evidence
 
-Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, catalog and inventory routes, migration tree, test tree, ADR-0006 and the merged PR descriptions for #20–31.
+Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, catalog and inventory routes, migration tree, test tree, ADR-0006, proposed ADR-0007 and the merged PR descriptions for #20–32.
 
-The audit also checked the latest main workflow run (#54): Ruff lint completed successfully, all 18 migrations applied, and the PostgreSQL integration test step passed. PR #31's pull-request CI (#53) had already passed the same checks before merge.
+The audit also checked the latest main workflow run (#57): Ruff lint completed successfully, all 18 migrations applied, and the PostgreSQL integration test step passed. PR #31's pull-request CI (#53) passed the same checks before merge.
 
 This is not a fresh local execution of the project, penetration test, production deployment test, independent code review, legal review or performance test. A green CI run verifies only the checks currently configured in that workflow.
 
@@ -94,6 +94,10 @@ Migration 0018 adds creator attribution, correction lineage, a unique-successor 
 
 The cost ledger is an inventory accounting record, not a payment or settlement system. Payment processing remains in WP-13; cost entries can record a reported payment status but do not prove funds moved.
 
+### PR #32 — canonical vehicle mandate exclusivity decision (ADR-0007)
+
+ADR-0007 formalizes the existing exclusivity semantics: active non-exclusive mandates may overlap; if either of two active mandates is exclusive, overlapping validity intervals conflict for the same canonical physical vehicle. It identifies two gaps in the current activation implementation: comparison uses raw vehicle IDs, and competing activations can race because no canonical-vehicle lock serializes them. The proposed implementation uses a transaction-scoped advisory lock derived from the canonical vehicle ID, a database trigger enforcing the conflict predicate, the same lock in the application activation command, and conflict validation when vehicle identities are merged. The ADR is a design decision only; these enforcement changes are not yet in the codebase.
+
 ## Engineering and release assessment
 
 The current CI workflow runs on pushes to `main` and `build/**`, and pull requests targeting `main`. It uses Python 3.12 and PostgreSQL 16, installs the project with development dependencies, runs Ruff, applies migrations and runs Pytest.
@@ -126,7 +130,7 @@ The test suite has grown to cover the newly merged access, evidence and identity
 **WP-06 inventory lifecycle**
 - Delivered in PR #29: audited position transitions, availability transitions, append-only transition histories, mandate revocation and same-transaction suspension of affected open positions, current mandate checks on reopen/availability, and live advertising eligibility.
 - Delivered in PR #31: seller-scoped cost creation/history, creator attribution, evidence-to-canonical-vehicle scope validation, append-only corrections, one-successor enforcement and domain events.
-- Remaining: define and enforce vehicle-wide exclusivity/conflicts across separate positions, implement reconciliation for stale position/availability/authority records, connect reserved/sold transitions to WP-12, and expand concurrency/property/upgrade tests.
+- Remaining: implement ADR-0007's canonical-vehicle advisory-lock and database-trigger enforcement, validate conflicts during identity merges, implement reconciliation for stale position/availability/authority records, connect reserved/sold transitions to WP-12, and expand concurrency/property/upgrade tests.
 
 WP-05 and WP-06 can proceed in parallel once their permission, evidence and identity contracts are respected.
 
@@ -147,7 +151,7 @@ The first operational milestone should be **Supply & Discovery**: a legitimate s
 
 ## Release rules
 
-- Do not redo the initial slices in PR #20–23, #25–26, #29 or #31; finish their documented residuals only when needed by a concrete release gate.
+- Do not redo the initial slices in PR #20–23, #25–26, #29 or #31; follow ADR-0007 for the remaining exclusivity implementation and finish other documented residuals only when needed by a concrete release gate.
 - A schema, endpoint or screen does not complete a workflow.
 - No listing or offer may bypass current identity, evidence, authority and inventory eligibility.
 - Offers are authoritative commercial propositions; listings are channel representations of immutable offer versions.

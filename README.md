@@ -20,6 +20,7 @@ Read the current assessment and execution baseline:
 - [System architecture](docs/architecture/system.md)
 - [Historical design traceability](docs/source-traceability.md)
 - [Catalog ingestion and reconciliation decision](docs/architecture/decisions/ADR-0006-catalog-ingestion-and-reconciliation.md)
+- [Canonical vehicle mandate exclusivity decision](docs/architecture/decisions/ADR-0007-canonical-vehicle-exclusivity.md)
 - [Original design transcript](docs/archive/model01-source.txt)
 
 ## Architectural principles
@@ -96,4 +97,4 @@ Production deployment must use a persistent private evidence volume, encrypted s
 
 ## Project status
 
-The immediate work is release discipline (WP-00), licensed catalog ingestion/reconciliation (WP-05), and the remaining inventory controls (WP-06): vehicle-wide exclusivity, lifecycle reconciliation and transaction-owned reserved/sold states. The initial state/mandate workflow (PR #29) and the seller-scoped append-only cost ledger (PR #31) are merged. Reliable outbox/operations (WP-07) must precede public operation and external side effects. Commercial supply and the web application follow those contracts. See the current audit and completion plan for dependencies, acceptance tests and release gates.
+The immediate work is release discipline (WP-00), licensed catalog ingestion/reconciliation (WP-05), and the remaining inventory controls (WP-06): implement canonical vehicle mandate exclusivity as specified in ADR-0007, lifecycle reconciliation and transaction-owned reserved/sold states. The initial state/mandate workflow (PR #29) and the seller-scoped append-only cost ledger (PR #31) are merged. ADR-0007 is a proposed design decision; its database and concurrency enforcement is not yet implemented. Reliable outbox/operations (WP-07) must precede public operation and external side effects. Commercial supply and the web application follow those contracts. See the current audit and completion plan for dependencies, acceptance tests and release gates.
