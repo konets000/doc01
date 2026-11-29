@@ -24,5 +24,5 @@ CREATE UNIQUE INDEX inventory_one_nonclosed_position_per_authorization_idx
     ON inventory.inventory_position (authorization_id)
     WHERE position_status IN ('open', 'suspended', 'disputed');
 
-COMMENT ON INDEX inventory_one_nonclosed_position_per_authorization_idx IS
+COMMENT ON INDEX inventory.inventory_one_nonclosed_position_per_authorization_idx IS
     'A selling authorization may control one non-closed inventory position. Suspended/disputed positions retain the slot; closing releases it.';
