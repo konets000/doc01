@@ -1,16 +1,16 @@
 # DOC01 current main-branch implementation audit — 2026-11-29
 
-**Baseline commit:** `a38266f9f33b1dec355553dbc2c6a497fa054774`  
+**Baseline commit:** `1f09e05003d86397c03dbf2c91428193a54dba5a`  
 **Baseline branch:** `main`  
-**Latest main CI:** [Run #46 — passed](https://github.com/konets000/doc01/actions/runs/46320136103)  
+**Latest main CI:** [Run #54 — passed](https://github.com/konets000/doc01/actions/runs/46320561862)  
 **Architecture:** Python 3.12+, FastAPI modular monolith, PostgreSQL 16, ordered SQL migrations  
 **Audit type:** static repository and merged-PR review, cross-checked against the latest CI result
 
 ## Executive finding
 
-DOC01 has moved beyond the original foundation described in the earlier audit. Eight changes have since merged: participant and organization access governance (PR #20), current vehicle-passport access and privacy projections (PR #21), quarantine-first evidence ingestion (PR #22), deterministic vehicle identity resolution (PR #23), catalog write authorization (PR #25), canonical catalog read APIs (PR #26), the catalog ingestion/reconciliation architecture decision (PR #27), and the first auditable inventory lifecycle/mandate-revocation slice (PR #29).
+DOC01 has moved beyond the original foundation described in the earlier audit. Nine implementation changes have since merged: participant and organization access governance (PR #20), current vehicle-passport access and privacy projections (PR #21), quarantine-first evidence ingestion (PR #22), deterministic vehicle identity resolution (PR #23), catalog write authorization (PR #25), canonical catalog read APIs (PR #26), the catalog ingestion/reconciliation architecture decision (PR #27), the auditable inventory lifecycle/mandate-revocation slice (PR #29), and the attributable inventory cost ledger with append-only corrections (PR #31).
 
-The current main branch contains 17 ordered migrations and a working API foundation. Canonical catalog mutations require the database-backed catalog-admin role; query endpoints cover the core catalog hierarchy. Inventory now supports audited position/availability transitions, principal mandate revocation and live commercial-eligibility checks. The latest main CI run (#46) passed lint, migration application and PostgreSQL integration tests.
+The current main branch contains 18 ordered migrations and a working API foundation. Canonical catalog mutations require the database-backed catalog-admin role; query endpoints cover the core catalog hierarchy. Inventory now supports audited position/availability transitions, principal mandate revocation, live commercial-eligibility checks, seller-scoped cost creation/history and append-only cost corrections. The latest main CI run (#54) passed lint, migration application and PostgreSQL integration tests.
 
 **DOC01 is still not a usable marketplace.** There is no end-user frontend, commercial offer/listing workflow, public buyer discovery, messaging, negotiation, reservation, payment, handover or completed transaction workflow. Several remaining foundation capabilities are still partial. The next phase should complete catalog governance and inventory lifecycle while establishing release discipline—not rebuild work already merged.
 
@@ -18,9 +18,9 @@ This audit supersedes the earlier [pre-hardening foundation audit](2026-11-found
 
 ## Scope and evidence
 
-Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, catalog and inventory routes, migration tree, test tree, ADR-0006 and the merged PR descriptions for #20–29.
+Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, catalog and inventory routes, migration tree, test tree, ADR-0006 and the merged PR descriptions for #20–31.
 
-The audit also checked the latest main workflow run (#46): Ruff lint completed successfully, all 17 migrations applied, and the PostgreSQL integration test step passed.
+The audit also checked the latest main workflow run (#54): Ruff lint completed successfully, all 18 migrations applied, and the PostgreSQL integration test step passed. PR #31's pull-request CI (#53) had already passed the same checks before merge.
 
 This is not a fresh local execution of the project, penetration test, production deployment test, independent code review, legal review or performance test. A green CI run verifies only the checks currently configured in that workflow.
 
@@ -28,7 +28,7 @@ This is not a fresh local execution of the project, penetration test, production
 
 | Domain | Current state | Remaining boundary |
 |---|---|---|
-| Runtime and database | Implemented development foundation: FastAPI, Psycopg pool, PostgreSQL, 17 ordered migrations, Docker Compose, configuration and CI | Production deployment, recovery and broader release checks remain |
+| Runtime and database | Implemented development foundation: FastAPI, Psycopg pool, PostgreSQL, 18 ordered migrations, Docker Compose, configuration and CI | Production deployment, recovery and broader release checks remain |
 | Core registry | Initial entity registry, jurisdictions, currencies, units and append-only domain-event records | Event delivery/outbox semantics are not implemented |
 | Automotive catalog | Relational hierarchy, typed attributes, catalog-admin-only canonical creation, and read APIs for brands, aliases, generations, market specifications, powertrains and attributes (PRs #25–26) | Provider registration, licensed data ingestion, staging, field-level provenance, reconciliation and controlled publication remain |
 | Vehicle identity | Identifier intake, normalization, explainable candidates, conservative automatic matching, review decisions, evidence-backed identifier verification and canonical redirects | Manufacturer/registry adapters, jurisdiction rules, empirical calibration, dual review and integration across future commercial domains remain |
@@ -36,7 +36,7 @@ This is not a fresh local execution of the project, penetration test, production
 | Passport privacy | Central access policy, active relationship checks, scoped contributor grants, allowlisted projections and access audit events | No anonymous public passport; professional resource scopes and publication-safe projections remain |
 | Evidence and provenance | Assertion-bound PDF/image upload, signature-based type checks, quarantine, SHA-256, immutable artifact versions, fail-closed ClamAV scanning, restricted retrieval and clean-evidence-required verification | Local filesystem only; no production object-store adapter, third-party grants, full provider ingestion or retention/legal-hold workflows |
 | Ownership and authority | Ownership/registration/custody and selling-authorization structures; mandate activation requires matching principal consent and verified evidence; principal/authorized party can revoke an active mandate | Broader jurisdictional/legal processes, organization representation and production revocation operations remain |
-| Inventory | Position creation/listing; audited open/suspended/disputed/closed transitions; available/temporarily-unavailable/withdrawn transitions; append-only status histories; mandate-revocation suspension; live advertising eligibility (PR #29) | Vehicle-wide exclusivity across positions, cost accounting, transaction-owned reserved/sold transitions, scheduled reconciliation and broader concurrency tests remain |
+| Inventory | Position creation/listing; audited position and availability transitions; append-only status histories; mandate-revocation suspension; live advertising eligibility (PR #29); seller-scoped cost creation/history and append-only corrections with creator attribution and evidence-to-vehicle scope checks (PR #31) | Vehicle-wide exclusivity across positions, transaction-owned reserved/sold transitions, scheduled reconciliation and broader concurrency/upgrade tests remain |
 | Commercial supply | Not implemented | Offers, immutable offer versions, listings and channel publication are absent |
 | Buyer demand and discovery | Not implemented | Buyer intent, search, eligibility, ranking, comparison and saved searches are absent |
 | Communication and negotiation | Not implemented | Inquiries, conversations, messages, proposals and counterproposals are absent |
@@ -86,7 +86,13 @@ Added read routes for brands/current manufacturer relationships, vehicle-concept
 
 Migration 0017 adds append-only position-status and availability-transition histories. Operators can transition positions among open, suspended, disputed and closed, and availability among available, temporarily unavailable and withdrawn. Reserved and sold remain outside the operator endpoint for future transaction-owned transitions. Position state propagates to availability; closing withdraws availability. A principal, authorized party or platform verifier can revoke an active selling mandate, and the database suspends associated open positions in the same transaction. Reopening or restoring availability requires a current active advertise mandate. Inventory reads calculate advertising eligibility using the live mandate status, validity interval, permission, position state and current availability. Thus elapsed mandate validity blocks eligibility without waiting for a worker; it does not by itself rewrite the stored position status. The change is covered by PostgreSQL integration tests and migration 0017.
 
-Remaining WP-06 work includes vehicle-wide exclusive availability across separate positions, inventory-cost records and correction history, a reconciliation process, and the transaction-owned reservation/sold lifecycle.
+Remaining WP-06 work includes vehicle-wide exclusive-availability conflict rules across separate positions, a reconciliation process, and the transaction-owned reservation/sold lifecycle.
+
+### PR #31 — attributable inventory cost ledger
+
+Migration 0018 adds creator attribution, correction lineage, a unique-successor constraint and database triggers that reject updates/deletions. Seller-scoped endpoints create cost records and read the complete position history; corrections append a replacement record with a reason rather than rewriting the original. The database verifies that attached evidence resolves to the same canonical vehicle as the inventory position. Creation and correction emit domain events. Integration tests cover seller/outsider access, creation, correction lineage, duplicate-correction rejection, creator attribution and direct database mutation attempts. The current CI workflow passed all 18 migrations and PostgreSQL integration tests on the merged main commit.
+
+The cost ledger is an inventory accounting record, not a payment or settlement system. Payment processing remains in WP-13; cost entries can record a reported payment status but do not prove funds moved.
 
 ## Engineering and release assessment
 
@@ -119,7 +125,8 @@ The test suite has grown to cover the newly merged access, evidence and identity
 
 **WP-06 inventory lifecycle**
 - Delivered in PR #29: audited position transitions, availability transitions, append-only transition histories, mandate revocation and same-transaction suspension of affected open positions, current mandate checks on reopen/availability, and live advertising eligibility.
-- Remaining: enforce vehicle-wide exclusive availability across positions, add cost create/read/correction workflows, implement reconciliation for stale position/availability records, connect reserved/sold transitions to WP-12, and expand concurrency/property tests.
+- Delivered in PR #31: seller-scoped cost creation/history, creator attribution, evidence-to-canonical-vehicle scope validation, append-only corrections, one-successor enforcement and domain events.
+- Remaining: define and enforce vehicle-wide exclusivity/conflicts across separate positions, implement reconciliation for stale position/availability/authority records, connect reserved/sold transitions to WP-12, and expand concurrency/property/upgrade tests.
 
 WP-05 and WP-06 can proceed in parallel once their permission, evidence and identity contracts are respected.
 
@@ -140,7 +147,7 @@ The first operational milestone should be **Supply & Discovery**: a legitimate s
 
 ## Release rules
 
-- Do not redo the initial slices in PR #20–23, #25–26 or #29; finish their documented residuals only when needed by a concrete release gate.
+- Do not redo the initial slices in PR #20–23, #25–26, #29 or #31; finish their documented residuals only when needed by a concrete release gate.
 - A schema, endpoint or screen does not complete a workflow.
 - No listing or offer may bypass current identity, evidence, authority and inventory eligibility.
 - Offers are authoritative commercial propositions; listings are channel representations of immutable offer versions.
