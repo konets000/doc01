@@ -2,10 +2,10 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from autotrade.auth import Actor
 from fastapi import HTTPException
 from psycopg import Connection
 
+from autotrade.auth import Actor
 
 PassportAccessLevel = Literal[
     "platform",
