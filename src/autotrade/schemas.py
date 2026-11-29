@@ -170,3 +170,8 @@ class MembershipInvitationCreate(APIModel):
 
 class MembershipRevoke(APIModel):
     reason: str = Field(min_length=12, max_length=2000)
+
+
+class SellingAuthorizationResponse(APIModel):
+    decision: Literal["accepted", "rejected"]
+    note: str = Field(min_length=12, max_length=2000)
