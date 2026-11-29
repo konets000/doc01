@@ -12,6 +12,7 @@ from psycopg.types.range import Range
 from autotrade.auth import Actor, get_current_actor
 from autotrade.db import get_connection
 from autotrade.events import record_event
+from autotrade.policies.passport import resolve_vehicle_passport_access
 from autotrade.schemas import ClaimCreate, IdentifierCreate, VehicleIntake
 
 router = APIRouter(tags=["vehicles"])
@@ -288,44 +289,21 @@ def get_vehicle_passport(
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Physical vehicle not found.")
 
-    has_access = str(vehicle["created_by"]) == actor.participant_id or "platform:verify" in actor.roles
-    if not has_access:
-        access = connection.execute(
-            """
-            SELECT 1
-             WHERE EXISTS (
-                SELECT 1 FROM ownership.ownership_interest
-                 WHERE vehicle_id = %s AND participant_id = %s
-             )
-                OR EXISTS (
-                SELECT 1 FROM ownership.selling_authorization
-                 WHERE vehicle_id = %s
-                   AND (principal_party_id = %s OR authorized_party_id = %s)
-             )
-                OR EXISTS (
-                SELECT 1 FROM inventory.inventory_position
-                 WHERE vehicle_id = %s AND participant_id = %s
-             )
-            """,
-            (
-                vehicle_id,
-                actor.participant_id,
-                vehicle_id,
-                actor.participant_id,
-                actor.participant_id,
-                vehicle_id,
-                actor.participant_id,
-            ),
-        ).fetchone()
-        has_access = access is not None
+    access = resolve_vehicle_passport_access(
+        connection,
+        actor,
+        vehicle_id=vehicle_id,
+        vehicle_creator_id=vehicle["created_by"],
+    )
 
-    if not has_access:
-        raise HTTPException(status_code=403, detail="You are not authorized to view this vehicle passport.")
-
+    # Only current identifier assignments are presented. Values remain masked
+    # even for trusted operators; registry plates are omitted from non-platform views.
     identifiers = connection.execute(
         """
-        SELECT assignment.assignment_id, identifier.identifier_type,
-               identifier.issuing_authority, identifier.jurisdiction_id,
+        SELECT assignment.assignment_id,
+               identifier.identifier_type,
+               identifier.issuing_authority,
+               identifier.jurisdiction_id,
                CASE WHEN length(identifier.original_value) > 4
                     THEN repeat('•', length(identifier.original_value) - 4) || right(identifier.original_value, 4)
                     ELSE '••••' END AS masked_value,
@@ -335,64 +313,134 @@ def get_vehicle_passport(
           FROM identity.vehicle_identifier_assignment assignment
           JOIN identity.vehicle_identifier identifier USING (identifier_id)
          WHERE assignment.vehicle_id = %s
+           AND assignment.valid_during @> clock_timestamp()
+           AND assignment.recorded_during @> clock_timestamp()
+           AND (%s OR assignment.assigned_by = %s)
+           AND (%s OR identifier.identifier_type <> 'registration_plate')
          ORDER BY assignment.created_at DESC
         """,
-        (vehicle_id,),
+        (
+            vehicle_id,
+            access.can_view_all_assertions,
+            actor.participant_id,
+            access.level == "platform",
+        ),
     ).fetchall()
 
+    safe_assertion_predicates = [
+        "vehicle.mileage",
+        "vehicle.exterior_color",
+        "vehicle.accident_history",
+        "vehicle.owner_count",
+    ]
     assertions = connection.execute(
         """
-        SELECT assertion.assertion_id, assertion.predicate_code, assertion.value_json,
-               assertion.unit_code, assertion.epistemic_status,
+        SELECT assertion.assertion_id,
+               assertion.predicate_code,
+               CASE
+                   WHEN %s OR assertion.predicate_code = ANY(%s::TEXT[])
+                   THEN assertion.value_json
+                   ELSE NULL
+               END AS value_json,
+               assertion.unit_code,
+               assertion.epistemic_status,
                assertion.valid_during::text AS valid_during,
                assertion.recorded_during::text AS recorded_during,
-               assertion.created_at, source.display_name AS source_name, source.source_type
+               assertion.created_at,
+               CASE WHEN %s THEN source.display_name ELSE NULL END AS source_name,
+               source.source_type
           FROM evidence.assertion assertion
           JOIN evidence.source source USING (source_id)
          WHERE assertion.subject_entity_id = %s
+           AND assertion.recorded_during @> clock_timestamp()
+           AND (%s OR assertion.valid_during @> clock_timestamp())
+           AND (%s OR assertion.created_by = %s)
          ORDER BY assertion.created_at DESC
         """,
-        (vehicle_id,),
+        (
+            access.level == "platform",
+            safe_assertion_predicates,
+            access.can_view_source_names,
+            vehicle_id,
+            access.level == "platform",
+            access.can_view_all_assertions,
+            actor.participant_id,
+        ),
     ).fetchall()
 
     configurations = connection.execute(
         """
-        SELECT record.configuration_record_id, record.assessment_status,
+        SELECT record.configuration_record_id,
+               record.assessment_status,
                record.valid_during::text AS valid_during,
                specification.entity_id AS specification_id,
-               specification.display_name, specification.model_year,
-               jurisdiction.country_code, jurisdiction.name AS market
+               specification.display_name,
+               specification.model_year,
+               jurisdiction.country_code,
+               jurisdiction.name AS market
           FROM identity.vehicle_configuration_record record
           JOIN catalog.vehicle_specification specification
             ON specification.entity_id = record.specification_id
           JOIN core.jurisdiction jurisdiction
             ON jurisdiction.jurisdiction_id = specification.jurisdiction_id
          WHERE record.vehicle_id = %s
+           AND record.valid_during @> clock_timestamp()
+           AND record.recorded_during @> clock_timestamp()
+           AND (%s OR record.created_by = %s)
          ORDER BY record.created_at DESC
         """,
-        (vehicle_id,),
+        (vehicle_id, access.can_view_all_assertions, actor.participant_id),
     ).fetchall()
 
-    ownership = connection.execute(
-        """
-        SELECT interest.ownership_interest_id, interest.interest_type,
-               interest.share_percentage, interest.epistemic_status,
-               participant.display_name AS participant_name,
-               interest.valid_during::text AS valid_during
-          FROM ownership.ownership_interest interest
-          JOIN participants.participant participant
-            ON participant.entity_id = interest.participant_id
-         WHERE interest.vehicle_id = %s
-         ORDER BY interest.created_at DESC
-        """,
-        (vehicle_id,),
-    ).fetchall()
+    ownership = []
+    if access.can_view_ownership:
+        ownership = connection.execute(
+            """
+            SELECT interest.ownership_interest_id,
+                   interest.interest_type,
+                   interest.share_percentage,
+                   interest.epistemic_status,
+                   participant.display_name AS participant_name,
+                   interest.valid_during::text AS valid_during
+              FROM ownership.ownership_interest interest
+              JOIN participants.participant participant
+                ON participant.entity_id = interest.participant_id
+             WHERE interest.vehicle_id = %s
+               AND interest.valid_during @> clock_timestamp()
+               AND interest.recorded_during @> clock_timestamp()
+               AND (%s OR interest.participant_id = %s)
+             ORDER BY interest.created_at DESC
+            """,
+            (
+                vehicle_id,
+                access.can_view_all_ownership,
+                access.participant_scope_id,
+            ),
+        ).fetchall()
+
+    record_event(
+        connection,
+        event_type="vehicle.passport.accessed",
+        aggregate_type="vehicle_unit",
+        aggregate_id=vehicle_id,
+        actor_id=UUID(actor.participant_id),
+        payload={
+            "access_level": access.level,
+            "ownership_details_returned": access.can_view_ownership,
+            "full_history_returned": access.level == "platform",
+        },
+    )
 
     return {
         "vehicle": {
             "vehicle_id": str(vehicle["vehicle_id"]),
             "identity_status": vehicle["identity_status"],
             "created_at": vehicle["created_at"],
+        },
+        "access": {
+            "level": access.level,
+            "ownership_details": access.can_view_ownership,
+            "identifiers_masked": True,
         },
         "identifiers": identifiers,
         "assertions": assertions,
@@ -401,6 +449,8 @@ def get_vehicle_passport(
         "interpretation": {
             "identity_status": "Identity confidence is separate from evidence confidence.",
             "claims": "Each assertion is a source-attributed claim, not automatically an established fact.",
+            "sensitive_values": "Only allowlisted non-sensitive predicate values are returned outside platform review.",
             "configuration": "A catalog association is not proof that the physical vehicle matches it.",
+            "access": "Access is evaluated from current, time-bounded relationships; historical rows do not grant current permission.",
         },
     }
