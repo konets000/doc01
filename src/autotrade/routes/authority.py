@@ -15,6 +15,7 @@ from autotrade.schemas import (
     SellingAuthorizationActivate,
     SellingAuthorizationCreate,
     SellingAuthorizationResponse,
+    SellingAuthorizationRevoke,
 )
 
 router = APIRouter(tags=["authority"])
@@ -438,4 +439,73 @@ def activate_selling_authorization(
         "authorization_id": str(authorization_id),
         "authorization_status": "active",
         "reviewed_at": now.isoformat(),
+    }
+
+
+@router.post("/selling-authorizations/{authorization_id}/revoke")
+def revoke_selling_authorization(
+    authorization_id: UUID,
+    body: SellingAuthorizationRevoke,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    now = datetime.now(timezone.utc)
+    with connection.transaction():
+        authorization = connection.execute(
+            """
+            SELECT authorization_id, vehicle_id, principal_party_id, authorized_party_id,
+                   authorization_status
+              FROM ownership.selling_authorization
+             WHERE authorization_id = %s
+             FOR UPDATE
+            """,
+            (authorization_id,),
+        ).fetchone()
+        if authorization is None:
+            raise HTTPException(status_code=404, detail="Selling authorization not found.")
+
+        permitted = {
+            str(authorization["principal_party_id"]),
+            str(authorization["authorized_party_id"]),
+        }
+        if actor.participant_id not in permitted and "platform:verify" not in actor.roles:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the principal, authorized party or a platform reviewer can revoke this mandate.",
+            )
+        if authorization["authorization_status"] != "active":
+            raise HTTPException(
+                status_code=409,
+                detail="Only an active selling authorization can be revoked.",
+            )
+
+        _set_audit_context(connection, actor.participant_id, body.reason)
+        connection.execute(
+            """
+            UPDATE ownership.selling_authorization
+               SET authorization_status = 'revoked',
+                   review_note = %s
+             WHERE authorization_id = %s
+            """,
+            (body.reason, authorization_id),
+        )
+        record_event(
+            connection,
+            event_type="ownership.selling_authorization.revoked",
+            aggregate_type="vehicle_unit",
+            aggregate_id=authorization["vehicle_id"],
+            actor_id=actor.participant_id,
+            payload={
+                "authorization_id": str(authorization_id),
+                "principal_party_id": str(authorization["principal_party_id"]),
+                "authorized_party_id": str(authorization["authorized_party_id"]),
+                "reason": body.reason,
+                "revoked_at": now.isoformat(),
+            },
+        )
+
+    return {
+        "authorization_id": str(authorization_id),
+        "authorization_status": "revoked",
+        "revoked_at": now.isoformat(),
     }
