@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
 from psycopg.errors import CheckViolation, ForeignKeyViolation
+from psycopg.types.range import Range
 
 from autotrade.auth import Actor, get_current_actor
 from autotrade.db import get_connection
@@ -72,7 +73,7 @@ def create_inventory_position(
                 """,
                 (
                     position_id,
-                    __import__("psycopg").types.range.Range(body.available_from, None, "[)"),
+                    Range(body.available_from, None, "[)"),
                     actor.participant_id,
                     "Initial inventory availability.",
                 ),
