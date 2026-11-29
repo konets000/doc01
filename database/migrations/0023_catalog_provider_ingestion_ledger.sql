@@ -47,7 +47,7 @@ CREATE TABLE catalog.data_provider (
     CHECK (NOT enabled OR policy_status = 'approved')
 );
 CREATE FUNCTION catalog.require_data_provider_entity_type() RETURNS TRIGGER
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $doc01_entity_guard$
 DECLARE
     actual_type TEXT;
 BEGIN
@@ -62,7 +62,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$;
+$doc01_entity_guard$;
 
 CREATE TRIGGER data_provider_entity_type_check
     BEFORE INSERT OR UPDATE ON catalog.data_provider
@@ -119,7 +119,7 @@ CREATE TABLE catalog.import_job (
     CHECK (job_status <> 'running' OR started_at IS NOT NULL)
 );
 CREATE FUNCTION catalog.require_import_job_entity_type() RETURNS TRIGGER
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $doc01_entity_guard$
 DECLARE
     actual_type TEXT;
 BEGIN
@@ -134,7 +134,7 @@ BEGIN
 
     RETURN NEW;
 END;
-$;
+$doc01_entity_guard$;
 
 CREATE TRIGGER import_job_entity_type_check
     BEFORE INSERT OR UPDATE ON catalog.import_job
