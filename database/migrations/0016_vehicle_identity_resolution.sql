@@ -313,6 +313,18 @@ BEGIN
     END IF;
 
     IF NEW.verification_status = 'verified'
+       AND OLD.verification_status NOT IN ('unverified', 'disputed') THEN
+        RAISE EXCEPTION 'Only an unverified or disputed identifier can enter verified status'
+            USING ERRCODE = '55000';
+    END IF;
+
+    IF NEW.verification_status = 'verified'
+       AND NEW.verified_by IS DISTINCT FROM NULLIF(current_setting('doc01.actor_id', TRUE), '')::UUID THEN
+        RAISE EXCEPTION 'Identifier verification must be attributed to the active authenticated reviewer'
+            USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.verification_status = 'verified'
        AND OLD.verification_status IS DISTINCT FROM 'verified' THEN
         IF NEW.verified_by IS NULL OR NEW.verified_at IS NULL OR NEW.evidence_assertion_id IS NULL THEN
             RAISE EXCEPTION 'A verified identifier requires a reviewer, timestamp and evidence assertion'
