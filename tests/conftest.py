@@ -13,9 +13,9 @@ os.environ["EVIDENCE_SCAN_MODE"] = "clamav"
 os.environ["EVIDENCE_STORAGE_ROOT"] = "./.test-evidence"
 
 from autotrade.config import get_settings  # noqa: E402
+from autotrade.evidence_scanner import ScanResult  # noqa: E402
 from autotrade.main import app  # noqa: E402
 from autotrade.migrate import apply_migrations  # noqa: E402
-from autotrade.evidence_scanner import ScanResult  # noqa: E402
 from autotrade.routes import evidence as evidence_routes  # noqa: E402
 
 
