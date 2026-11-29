@@ -415,6 +415,19 @@ def test_vehicle_intake_rejects_invalid_vin_and_duplicate_normalized_identifiers
     )
     assert invalid_vin.status_code == 422
 
+    non_ascii_vin = _intake(
+        client,
+        token,
+        [
+            {
+                "identifier_type": "vin",
+                "issuing_authority": "Manufacturer",
+                "value": "JTDBR32E72012345Ω",
+            }
+        ],
+    )
+    assert non_ascii_vin.status_code == 422
+
     normalized_duplicate = _intake(
         client,
         token,
