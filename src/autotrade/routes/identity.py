@@ -11,10 +11,10 @@ from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.identity_resolution import (
     create_vehicle_resolution_case,
-    normalize_identifier,
     decide_vehicle_resolution_case,
     get_canonical_vehicle_identity,
     merge_vehicle_identities,
+    normalize_identifier,
 )
 from autotrade.schemas import (
     IdentifierVerification,
