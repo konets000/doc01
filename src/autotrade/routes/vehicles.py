@@ -13,7 +13,7 @@ from autotrade.auth import Actor, get_current_actor
 from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.policies.passport import resolve_vehicle_passport_access
-from autotrade.schemas import ClaimCreate, IdentifierCreate, VehicleIntake
+from autotrade.schemas import ClaimCreate, IdentifierCreate, ResourceAccessRevoke, VehicleIntake
 
 router = APIRouter(tags=["vehicles"])
 
@@ -461,4 +461,59 @@ def get_vehicle_passport(
             "configuration": "A catalog association is not proof that the physical vehicle matches it.",
             "access": "Access is evaluated from current, time-bounded relationships; historical rows do not grant current permission.",
         },
+    }
+
+
+
+@router.post("/vehicles/{vehicle_id}/access-grants/{access_grant_id}/revoke")
+def revoke_vehicle_access_grant(
+    vehicle_id: UUID,
+    access_grant_id: UUID,
+    body: ResourceAccessRevoke,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    now = datetime.now(timezone.utc)
+
+    with connection.transaction():
+        grant = connection.execute(
+            """
+            SELECT access_grant_id, participant_id, access_status
+              FROM identity.vehicle_access_grant
+             WHERE access_grant_id = %s
+               AND vehicle_id = %s
+             FOR UPDATE
+            """,
+            (access_grant_id, vehicle_id),
+        ).fetchone()
+        if grant is None:
+            raise HTTPException(status_code=404, detail="Vehicle access grant not found.")
+        if grant["access_status"] != "active":
+            raise HTTPException(status_code=409, detail="Only active access grants can be revoked.")
+
+        is_grantee = str(grant["participant_id"]) == actor.participant_id
+        is_platform_manager = "platform:manage_participants" in actor.roles
+        if not (is_grantee or is_platform_manager):
+            raise HTTPException(
+                status_code=403,
+                detail="Only the access-grant holder or a platform participant manager can revoke this grant.",
+            )
+
+        connection.execute(
+            """
+            UPDATE identity.vehicle_access_grant
+               SET access_status = 'revoked',
+                   revoked_at = %s,
+                   revoked_by = %s,
+                   revocation_reason = %s
+             WHERE access_grant_id = %s
+            """,
+            (now, actor.participant_id, body.reason, access_grant_id),
+        )
+
+    return {
+        "access_grant_id": str(access_grant_id),
+        "vehicle_id": str(vehicle_id),
+        "access_status": "revoked",
+        "revoked_at": now.isoformat(),
     }
