@@ -266,3 +266,214 @@ def create_specification(
     except ForeignKeyViolation as exc:
         raise HTTPException(status_code=404, detail="The generation or jurisdiction does not exist.") from exc
     return {"specification_id": str(entity_id), "display_name": body.display_name.strip()}
+
+
+@router.get("/brands")
+def list_brands(
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 50,
+) -> list[dict]:
+    limit = max(1, min(limit, 100))
+    return connection.execute(
+        """
+        SELECT brand.entity_id AS brand_id,
+               brand.brand_name,
+               relationship.manufacturer_id,
+               manufacturer.legal_name AS manufacturer_name,
+               relationship.relationship_type
+          FROM catalog.brand brand
+          LEFT JOIN LATERAL (
+              SELECT brand_manufacturer_relationship.manufacturer_id,
+                     brand_manufacturer_relationship.relationship_type
+                FROM catalog.brand_manufacturer_relationship
+               WHERE brand_manufacturer_relationship.brand_id = brand.entity_id
+                 AND brand_manufacturer_relationship.valid_during @> clock_timestamp()
+               ORDER BY lower(brand_manufacturer_relationship.relationship_type)
+               LIMIT 1
+          ) relationship ON TRUE
+          LEFT JOIN catalog.manufacturer manufacturer
+            ON manufacturer.entity_id = relationship.manufacturer_id
+         ORDER BY lower(brand.brand_name)
+         LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+
+
+@router.get("/vehicle-concepts/{concept_id}/aliases")
+def list_vehicle_concept_aliases(
+    concept_id: UUID,
+    connection: Annotated[Connection, Depends(get_connection)],
+    jurisdiction_id: UUID | None = None,
+    language_tag: str | None = None,
+    limit: int = 100,
+) -> list[dict]:
+    limit = max(1, min(limit, 200))
+    return connection.execute(
+        """
+        SELECT alias_id, alias, jurisdiction_id, language_tag, source_note
+          FROM catalog.vehicle_concept_alias
+         WHERE vehicle_concept_id = %s
+           AND (%s IS NULL OR jurisdiction_id IS NULL OR jurisdiction_id = %s)
+           AND (%s IS NULL OR language_tag IS NULL OR lower(language_tag) = lower(%s))
+         ORDER BY jurisdiction_id NULLS FIRST, lower(alias)
+         LIMIT %s
+        """,
+        (concept_id, jurisdiction_id, jurisdiction_id, language_tag, language_tag, limit),
+    ).fetchall()
+
+
+@router.get("/vehicle-concepts/{concept_id}/generations")
+def list_generations(
+    concept_id: UUID,
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 100,
+) -> list[dict]:
+    limit = max(1, min(limit, 200))
+    return connection.execute(
+        """
+        SELECT entity_id AS generation_id,
+               generation_code,
+               generation_name,
+               first_model_year,
+               last_model_year
+          FROM catalog.vehicle_generation
+         WHERE vehicle_concept_id = %s
+         ORDER BY first_model_year NULLS FIRST, generation_code
+         LIMIT %s
+        """,
+        (concept_id, limit),
+    ).fetchall()
+
+
+@router.get("/generations/{generation_id}/specifications")
+def list_specifications(
+    generation_id: UUID,
+    connection: Annotated[Connection, Depends(get_connection)],
+    jurisdiction_id: UUID | None = None,
+    model_year: int | None = None,
+    limit: int = 100,
+) -> list[dict]:
+    limit = max(1, min(limit, 200))
+    return connection.execute(
+        """
+        SELECT entity_id AS specification_id,
+               jurisdiction_id,
+               model_year,
+               variant_code,
+               display_name,
+               production_during::text AS production_during
+          FROM catalog.vehicle_specification
+         WHERE generation_id = %s
+           AND (%s IS NULL OR jurisdiction_id = %s)
+           AND (%s IS NULL OR model_year = %s)
+         ORDER BY model_year, variant_code
+         LIMIT %s
+        """,
+        (generation_id, jurisdiction_id, jurisdiction_id, model_year, model_year, limit),
+    ).fetchall()
+
+
+@router.get("/specifications/{specification_id}/powertrains")
+def list_specification_powertrains(
+    specification_id: UUID,
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 100,
+) -> list[dict]:
+    limit = max(1, min(limit, 200))
+    return connection.execute(
+        """
+        SELECT configuration.entity_id AS powertrain_configuration_id,
+               configuration.primary_energy_source,
+               configuration.hybrid_type,
+               configuration.drivetrain_type,
+               configuration.maximum_power_kw,
+               mapping.applicability_during::text AS applicability_during,
+               engine_family.family_code AS engine_family_code,
+               engine_family.display_name AS engine_family_name,
+               engine_variant.variant_code AS engine_variant_code,
+               engine_variant.displacement_cc,
+               engine_variant.cylinder_count,
+               transmission_family.family_code AS transmission_family_code,
+               transmission_family.display_name AS transmission_family_name,
+               transmission_variant.variant_code AS transmission_variant_code,
+               transmission_variant.transmission_type,
+               transmission_variant.forward_gear_count
+          FROM catalog.specification_powertrain mapping
+          JOIN catalog.powertrain_configuration configuration
+            ON configuration.entity_id = mapping.powertrain_configuration_id
+          LEFT JOIN catalog.engine_variant engine_variant
+            ON engine_variant.engine_variant_id = configuration.engine_variant_id
+          LEFT JOIN catalog.engine_family engine_family
+            ON engine_family.entity_id = engine_variant.engine_family_id
+          LEFT JOIN catalog.transmission_variant transmission_variant
+            ON transmission_variant.transmission_variant_id = configuration.transmission_variant_id
+          LEFT JOIN catalog.transmission_family transmission_family
+            ON transmission_family.entity_id = transmission_variant.transmission_family_id
+         WHERE mapping.specification_id = %s
+           AND (
+               mapping.applicability_during IS NULL
+               OR mapping.applicability_during @> clock_timestamp()
+           )
+         ORDER BY configuration.primary_energy_source,
+                  engine_family.family_code NULLS FIRST,
+                  transmission_family.family_code NULLS FIRST
+         LIMIT %s
+        """,
+        (specification_id, limit),
+    ).fetchall()
+
+
+@router.get("/attributes")
+def list_catalog_attributes(
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 200,
+) -> list[dict]:
+    limit = max(1, min(limit, 500))
+    return connection.execute(
+        """
+        SELECT definition.attribute_code,
+               definition.display_name,
+               definition.value_type,
+               definition.unit_dimension,
+               definition.unit_required,
+               definition.description,
+               ARRAY(
+                   SELECT allowed.unit_code
+                     FROM catalog.attribute_allowed_unit allowed
+                    WHERE allowed.attribute_code = definition.attribute_code
+                    ORDER BY allowed.unit_code
+               ) AS allowed_units
+          FROM catalog.attribute_definition definition
+         ORDER BY definition.attribute_code
+         LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+
+
+@router.get("/specifications/{specification_id}/attributes")
+def list_specification_attributes(
+    specification_id: UUID,
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 200,
+) -> list[dict]:
+    limit = max(1, min(limit, 500))
+    return connection.execute(
+        """
+        SELECT value.attribute_code,
+               definition.display_name,
+               definition.value_type,
+               definition.unit_dimension,
+               value.value_json,
+               value.unit_code,
+               value.source_note
+          FROM catalog.specification_attribute_value value
+          JOIN catalog.attribute_definition definition
+            ON definition.attribute_code = value.attribute_code
+         WHERE value.specification_id = %s
+         ORDER BY value.attribute_code
+         LIMIT %s
+        """,
+        (specification_id, limit),
+    ).fetchall()
