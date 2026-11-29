@@ -20,6 +20,8 @@ services:
     profiles: ["malware-scanning"]
     expose:
       - "3310"
+    volumes:
+      - doc01-clamav:/var/lib/clamav
     restart: unless-stopped
 
   api:
@@ -52,3 +54,4 @@ services:
 volumes:
   doc01-postgres:
   doc01-evidence:
+  doc01-clamav:
