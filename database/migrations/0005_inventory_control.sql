@@ -24,13 +24,13 @@ LANGUAGE plpgsql AS $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1
-          FROM ownership.selling_authorization authorization
-         WHERE authorization.authorization_id = NEW.authorization_id
-           AND authorization.vehicle_id = NEW.vehicle_id
-           AND authorization.authorized_party_id = NEW.participant_id
-           AND authorization.authorization_status = 'active'
-           AND authorization.permissions @> ARRAY['advertise']::TEXT[]
-           AND authorization.valid_during @> clock_timestamp()
+          FROM ownership.selling_authorization authz
+         WHERE authz.authorization_id = NEW.authorization_id
+           AND authz.vehicle_id = NEW.vehicle_id
+           AND authz.authorized_party_id = NEW.participant_id
+           AND authz.authorization_status = 'active'
+           AND authz.permissions @> ARRAY['advertise']::TEXT[]
+           AND authz.valid_during @> clock_timestamp()
     ) THEN
         RAISE EXCEPTION 'An active advertise authorization for this vehicle and participant is required'
             USING ERRCODE = '23514';
