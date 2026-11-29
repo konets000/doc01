@@ -10,10 +10,11 @@ The implementation branch contains the foundation API, sixteen ordered PostgreSQ
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-The current CI run for the foundation commit passed lint, migrations and tests. That result verifies the current automated checks, not production readiness.
+The latest main-branch CI run ([#29](https://github.com/konets000/doc01/actions/runs/46317648055)) passed lint, all 16 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
 
 Read the current assessment and execution baseline:
-- [Foundation implementation audit](docs/audits/2026-11-foundation-audit.md)
+- [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
+- [Historical pre-hardening foundation audit](docs/audits/2026-11-foundation-audit.md)
 - [Marketplace domain map and invariants](docs/architecture/marketplace-domain-map.md)
 - [Dependency-ordered completion plan](docs/implementation/marketplace-completion-plan.md)
 - [System architecture](docs/architecture/system.md)
@@ -94,4 +95,4 @@ Production deployment must use a persistent private evidence volume, encrypted s
 
 ## Project status
 
-The immediate work is to harden identity resolution, evidence ingestion, participant/organization authorization, passport privacy, catalog governance and inventory lifecycle before exposing real customer or document data. Commercial supply and the public web application follow those contracts. See the completion plan for dependencies, acceptance tests and release gates.
+The immediate work is release discipline (WP-00), catalog governance (WP-05) and inventory lifecycle (WP-06), alongside the documented residuals in the already-merged WP-01–04 slices. Reliable outbox/operations (WP-07) must precede public operation and external side effects. Commercial supply and the web application follow those contracts. See the current audit and completion plan for dependencies, acceptance tests and release gates.
