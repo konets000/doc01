@@ -200,6 +200,23 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert principal_decision.status_code == 200, principal_decision.text
     assert principal_decision.json()["principal_consent"] == "accepted"
 
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE ownership.selling_authorization
+                       SET permissions = ARRAY['advertise']::TEXT[]
+                     WHERE authorization_id = %s
+                    """,
+                    (authorization_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Mandate terms must be immutable after principal consent.")
+
     activated = client.post(
         f"/api/v1/selling-authorizations/{authorization_id}/activate",
         json={
