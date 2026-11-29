@@ -131,6 +131,62 @@ CREATE TRIGGER verification_evidence_immutable
     BEFORE UPDATE OR DELETE ON evidence.verification_evidence
     FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
 
+CREATE FUNCTION evidence.validate_verification_evidence_reference() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+          FROM evidence.verification verification
+          JOIN evidence.assertion_evidence link
+            ON link.assertion_id = verification.assertion_id
+           AND link.artifact_id = NEW.artifact_id
+           AND link.artifact_version_number = NEW.artifact_version_number
+           AND link.relationship_type = NEW.relationship_type
+          JOIN evidence.evidence_artifact artifact
+            ON artifact.artifact_id = link.artifact_id
+          JOIN evidence.artifact_review review
+            ON review.artifact_id = link.artifact_id
+           AND review.version_number = link.artifact_version_number
+         WHERE verification.verification_id = NEW.verification_id
+           AND verification.assertion_id = NEW.assertion_id
+           AND artifact.lifecycle_status = 'available'
+           AND review.review_type = 'malware_scan'
+           AND review.outcome = 'clean'
+    ) THEN
+        RAISE EXCEPTION 'Verification evidence must reference the same assertion and a clean available artifact version'
+            USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER verification_evidence_reference_guard
+    BEFORE INSERT ON evidence.verification_evidence
+    FOR EACH ROW EXECUTE FUNCTION evidence.validate_verification_evidence_reference();
+
+CREATE FUNCTION evidence.require_evidence_for_confirmed_verification() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.outcome = 'confirmed' AND NOT EXISTS (
+        SELECT 1
+          FROM evidence.verification_evidence link
+         WHERE link.verification_id = NEW.verification_id
+           AND link.assertion_id = NEW.assertion_id
+    ) THEN
+        RAISE EXCEPTION 'A confirmed verification must snapshot at least one clean evidence version'
+            USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER confirmed_verification_requires_evidence
+    AFTER INSERT ON evidence.verification
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION evidence.require_evidence_for_confirmed_verification();
+
 DO $$
 BEGIN
     IF EXISTS (
