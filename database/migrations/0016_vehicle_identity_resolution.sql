@@ -157,6 +157,14 @@ CREATE TRIGGER vehicle_redirect_marks_source_merged
 CREATE FUNCTION identity.protect_vehicle_merged_status() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.identity_status = 'merged' THEN
+            RAISE EXCEPTION 'A vehicle identity must be created before it can be merged by a redirect decision'
+                USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+
     IF OLD.identity_status = 'merged' AND NEW.identity_status <> 'merged' THEN
         RAISE EXCEPTION 'A merged vehicle identity cannot be reopened'
             USING ERRCODE = '55000';
@@ -176,7 +184,7 @@ END;
 $$;
 
 CREATE TRIGGER vehicle_unit_merged_status_guard
-    BEFORE UPDATE OF identity_status ON identity.vehicle_unit
+    BEFORE INSERT OR UPDATE OF identity_status ON identity.vehicle_unit
     FOR EACH ROW EXECUTE FUNCTION identity.protect_vehicle_merged_status();
 
 CREATE TRIGGER vehicle_redirect_immutable
