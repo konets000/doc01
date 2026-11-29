@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from psycopg import Connection
+from psycopg.errors import CheckViolation
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
@@ -1082,22 +1083,31 @@ def merge_vehicle_identities(
             """,
             (canonical_vehicle_id, case_id),
         )
-        connection.execute(
-            """
-            INSERT INTO identity.vehicle_redirect
-                (redirected_vehicle_id, canonical_vehicle_id, decision_id,
-                 rationale, redirected_by, redirected_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (
-                redirected_vehicle_id,
-                canonical_vehicle_id,
-                decision_id,
-                rationale,
-                actor.participant_id,
-                now,
-            ),
-        )
+        try:
+            connection.execute(
+                """
+                INSERT INTO identity.vehicle_redirect
+                    (redirected_vehicle_id, canonical_vehicle_id, decision_id,
+                     rationale, redirected_by, redirected_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    redirected_vehicle_id,
+                    canonical_vehicle_id,
+                    decision_id,
+                    rationale,
+                    actor.participant_id,
+                    now,
+                ),
+            )
+        except CheckViolation as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This merge would combine overlapping active selling mandates "
+                    "where at least one mandate is exclusive."
+                ),
+            ) from exc
         connection.execute(
             """
             UPDATE identity.resolution_case
