@@ -59,6 +59,18 @@ def resolve_vehicle_passport_access(
     Historical rows, unverified ownership claims, expired mandates, revoked
     grants and closed inventory positions do not grant current access.
     """
+    canonical = connection.execute(
+        """
+        SELECT identity.resolve_canonical_vehicle_id(%s) AS canonical_vehicle_id
+          FROM identity.vehicle_unit
+         WHERE entity_id = %s
+        """,
+        (vehicle_id, vehicle_id),
+    ).fetchone()
+    if canonical is None:
+        raise HTTPException(status_code=404, detail="Physical vehicle not found.")
+    vehicle_id = canonical["canonical_vehicle_id"]
+
     if {"platform:verify", "platform:manage_participants"}.intersection(actor.roles):
         return PassportAccess(level="platform")
 
