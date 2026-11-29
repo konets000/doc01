@@ -7,6 +7,15 @@
 
 This plan turns the current foundation into an operational marketplace. It deliberately avoids estimating calendar time before the work is decomposed, staffed and measured.
 
+## Delivery log — 29 November 2026
+
+- **WP-01 initial slice merged:** database-backed platform roles, organization memberships, invitations, acceptance, scoped grants and revocation; seller mandates require immutable principal consent.
+- **WP-02 initial slice merged:** current relationship-based vehicle-passport policy, privacy projections, revocable contributor grants and access audit events.
+- **WP-03 initial slice in this branch:** assertion-bound PDF/image uploads, SHA-256 and immutable version metadata, private quarantine/local storage, ClamAV scanning, restricted downloads and clean-evidence-required verification.
+
+These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations.
+
+
 ## 1. Product completion targets
 
 ### Release A — operational marketplace
