@@ -146,7 +146,7 @@ def resolve_vehicle_passport_access(
         SELECT position.participant_id
           FROM inventory.inventory_position position
           JOIN ownership.selling_authorization authz
-            ON authorization.authorization_id = position.authorization_id
+            ON authz.authorization_id = position.authorization_id
            AND authz.vehicle_id = position.vehicle_id
          WHERE position.vehicle_id = %s
            AND position.position_status = 'open'
