@@ -412,6 +412,10 @@ def rescan_quarantined_artifact(
             )
 
     if integrity_failure:
+        # Authentication may already have opened an outer read transaction.
+        # Commit the audit record before raising, otherwise dependency teardown
+        # would roll the security event back with the HTTP exception.
+        connection.commit()
         raise HTTPException(status_code=503, detail="Quarantined evidence failed its integrity check.")
     assert result is not None
     return {
@@ -496,6 +500,8 @@ def download_evidence_artifact(
             )
 
     if integrity_failure:
+        # Persist the integrity-failure event before the HTTP error unwinds the request.
+        connection.commit()
         raise HTTPException(status_code=503, detail="Evidence object failed its integrity check.")
     assert path is not None
     return FileResponse(
