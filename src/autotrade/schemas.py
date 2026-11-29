@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
 
@@ -157,7 +157,7 @@ class MembershipInvitationCreate(APIModel):
     role_codes: list[OrganizationRole] = Field(min_length=1, max_length=5)
     valid_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     valid_until: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc) + __import__("datetime").timedelta(days=7)
+        default_factory=lambda: datetime.now(timezone.utc) + timedelta(days=7)
     )
 
     @model_validator(mode="after")
