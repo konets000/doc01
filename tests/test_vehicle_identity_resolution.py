@@ -27,12 +27,11 @@ def _create_selling_authorization(
     reviewer_token: str,
     *,
     exclusive: bool,
+    activate: bool = True,
     expected_activation_status: int = 200,
-    assertion_vehicle_id: str | None = None,
-) -> str:
-    evidence_vehicle_id = assertion_vehicle_id or vehicle_id
+) -> tuple[str, str]:
     claim = client.post(
-        f"/api/v1/vehicles/{evidence_vehicle_id}/claims",
+        f"/api/v1/vehicles/{vehicle_id}/claims",
         json={
             "predicate_code": "ownership.selling_authority",
             "value": {
@@ -48,7 +47,7 @@ def _create_selling_authorization(
     assertion_id = claim.json()["assertion_id"]
 
     uploaded = client.post(
-        f"/api/v1/vehicles/{evidence_vehicle_id}/assertions/{assertion_id}/evidence",
+        f"/api/v1/vehicles/{vehicle_id}/assertions/{assertion_id}/evidence",
         data={
             "title": "Signed vehicle selling mandate",
             "artifact_type": "document",
@@ -97,6 +96,26 @@ def _create_selling_authorization(
     )
     assert consent.status_code == 200, consent.text
 
+    if activate:
+        _activate_selling_authorization(
+            client,
+            authorization_id,
+            assertion_id,
+            reviewer_token,
+            expected_status=expected_activation_status,
+        )
+
+    return authorization_id, assertion_id
+
+
+def _activate_selling_authorization(
+    client,
+    authorization_id: str,
+    assertion_id: str,
+    reviewer_token: str,
+    *,
+    expected_status: int = 200,
+) -> None:
     activated = client.post(
         f"/api/v1/selling-authorizations/{authorization_id}/activate",
         json={
@@ -105,11 +124,10 @@ def _create_selling_authorization(
         },
         headers=_headers(reviewer_token),
     )
-    assert activated.status_code == expected_activation_status, activated.text
+    assert activated.status_code == expected_status, activated.text
 
-    if expected_activation_status == 409:
-        settings = get_settings()
-        with psycopg.connect(settings.database_url) as connection:
+    if expected_status == 409:
+        with psycopg.connect(get_settings().database_url) as connection:
             row = connection.execute(
                 """
                 SELECT authorization_status
@@ -120,8 +138,6 @@ def _create_selling_authorization(
             ).fetchone()
         assert row is not None
         assert row["authorization_status"] == "pending_review"
-
-    return authorization_id
 
 def _intake(client, token: str, identifiers: list[dict]):
     return client.post(
@@ -477,7 +493,7 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     seller_id = submitter_id
     seller_token = submitter_token
     principal_id, principal_token = _actor(f"Merge mandate principal {uuid4()}")
-    exclusive_authorization_id = _create_selling_authorization(
+    exclusive_authorization_id, _ = _create_selling_authorization(
         client,
         vehicle_a,
         seller_id,
@@ -496,6 +512,19 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
         principal_token,
         reviewer_token,
         exclusive=False,
+    )
+    # Prepare an exclusive mandate against the historical vehicle ID while
+    # it is still a live identity; activation happens only after the merge.
+    pending_alias_authorization_id, pending_alias_assertion_id = _create_selling_authorization(
+        client,
+        vehicle_b,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=True,
+        activate=False,
     )
 
     # The merge itself must be rejected: it would make the two active mandates
@@ -547,17 +576,15 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
         reviewer_token,
         exclusive=False,
     )
-    _create_selling_authorization(
+    # The previously consented mandate still names the old vehicle ID. Its
+    # evidence matches that original subject; activation must resolve the ID
+    # to the canonical vehicle and reject the now-conflicting exclusivity.
+    _activate_selling_authorization(
         client,
-        vehicle_b,
-        seller_id,
-        seller_token,
-        principal_id,
-        principal_token,
+        pending_alias_authorization_id,
+        pending_alias_assertion_id,
         reviewer_token,
-        exclusive=True,
-        expected_activation_status=409,
-        assertion_vehicle_id=vehicle_a,
+        expected_status=409,
     )
 
     canonical = client.get(
