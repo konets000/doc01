@@ -183,43 +183,69 @@ def assign_identifier(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                 (lock_key,),
             )
-            inserted = connection.execute(
+            existing = connection.execute(
                 """
-                INSERT INTO identity.vehicle_identifier
-                    (identifier_type, issuing_authority, jurisdiction_id, original_value, normalized_value)
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (identifier_type, issuing_authority, jurisdiction_id, normalized_value)
-                DO NOTHING
-                RETURNING identifier_id
+                SELECT identifier_id
+                  FROM identity.vehicle_identifier
+                 WHERE identifier_type = %s
+                   AND lower(btrim(issuing_authority)) = %s
+                   AND jurisdiction_id IS NOT DISTINCT FROM %s
+                   AND normalized_value = %s
+                 ORDER BY created_at, identifier_id
+                 LIMIT 1
                 """,
                 (
                     body.identifier_type,
                     issuing_authority,
                     body.jurisdiction_id,
-                    original,
                     normalized,
                 ),
             ).fetchone()
-            if inserted:
-                identifier_id = inserted["identifier_id"]
+            if existing is not None:
+                identifier_id = existing["identifier_id"]
             else:
-                existing = connection.execute(
+                inserted = connection.execute(
                     """
-                    SELECT identifier_id
-                      FROM identity.vehicle_identifier
-                     WHERE identifier_type = %s
-                       AND issuing_authority = %s
-                       AND jurisdiction_id IS NOT DISTINCT FROM %s
-                       AND normalized_value = %s
+                    INSERT INTO identity.vehicle_identifier
+                        (identifier_type, issuing_authority, jurisdiction_id,
+                         original_value, normalized_value)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (identifier_type, issuing_authority, jurisdiction_id, normalized_value)
+                    DO NOTHING
+                    RETURNING identifier_id
                     """,
                     (
                         body.identifier_type,
                         issuing_authority,
                         body.jurisdiction_id,
+                        original,
                         normalized,
                     ),
                 ).fetchone()
-                identifier_id = existing["identifier_id"]
+                if inserted is not None:
+                    identifier_id = inserted["identifier_id"]
+                else:
+                    raced = connection.execute(
+                        """
+                        SELECT identifier_id
+                          FROM identity.vehicle_identifier
+                         WHERE identifier_type = %s
+                           AND lower(btrim(issuing_authority)) = %s
+                           AND jurisdiction_id IS NOT DISTINCT FROM %s
+                           AND normalized_value = %s
+                         ORDER BY created_at, identifier_id
+                         LIMIT 1
+                        """,
+                        (
+                            body.identifier_type,
+                            issuing_authority,
+                            body.jurisdiction_id,
+                            normalized,
+                        ),
+                    ).fetchone()
+                    if raced is None:
+                        raise RuntimeError("Identifier insert did not return or find a canonical identifier.")
+                    identifier_id = raced["identifier_id"]
 
             assignment = connection.execute(
                 """
