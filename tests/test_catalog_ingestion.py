@@ -20,7 +20,7 @@ def _actor(name: str, roles: list[str] | None = None) -> tuple[str, str]:
 
 def test_catalog_provider_policy_gates_imports_and_records_are_immutable(api_client):
     client = api_client
-    _, steward_token = _actor(f"Catalog steward {uuid4()}", ["platform:catalog_admin"])
+    steward_id, steward_token = _actor(f"Catalog steward {uuid4()}", ["platform:catalog_admin"])
     _, outsider_token = _actor(f"Catalog outsider {uuid4()}")
 
     provider_payload = {
@@ -160,6 +160,11 @@ def test_catalog_provider_policy_gates_imports_and_records_are_immutable(api_cli
     assert job.json()["received_records"] == 1
     assert job.json()["adapter_version_snapshot"] == "1.0.0"
     assert job.json()["mapping_version_snapshot"] == "1"
+    assert job.json()["license_reference_snapshot"] == "contract:fixture-provider:catalog-use-v1"
+    assert job.json()["attribution_required_snapshot"] is True
+    assert job.json()["attribution_text_snapshot"] == "Fixture provider; test-only attribution."
+    assert job.json()["policy_reviewed_by_snapshot"] == steward_id
+    assert job.json()["license_valid_until_snapshot"] is None
 
     completed = client.post(
         f"/api/v1/catalog/import-jobs/{job_id}/complete",
