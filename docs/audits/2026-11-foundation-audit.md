@@ -1,5 +1,8 @@
 # DOC01 foundation audit — 2026-11-29
 
+> **Historical baseline notice:** This audit describes the repository before PRs #20–23. It is retained for traceability and is superseded for current status by [the current main-branch implementation audit](2026-11-current-main-audit.md). Do not use its finding that identity resolution, evidence ingestion or participant governance are absent as a description of current `main`.
+
+
 ## Executive finding
 
 **DOC01 is a working foundation milestone, not a functioning marketplace.** The default branch contains a real PostgreSQL/FastAPI application, nine ordered migrations, development authentication, catalog and vehicle-intake endpoints, evidence/authority/inventory structures, and PostgreSQL-backed integration tests. The main-branch CI run for commit `8db5dbc5a4a51ca5dc554071f217613ec3389fcc` passed lint, migrations and tests on 2026-11-29.
