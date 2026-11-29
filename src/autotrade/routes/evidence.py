@@ -74,6 +74,9 @@ async def _write_upload_to_quarantine(
                 digest.update(chunk)
                 destination.write(chunk)
             destination.flush()
+            import os
+
+            os.fsync(destination.fileno())
 
         if byte_count == 0:
             raise HTTPException(status_code=422, detail="The evidence file is empty.")
