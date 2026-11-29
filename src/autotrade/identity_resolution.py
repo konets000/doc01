@@ -478,6 +478,12 @@ def create_vehicle_resolution_case(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    if len({identifier.lock_key for identifier in identifiers}) != len(identifiers):
+        raise HTTPException(
+            status_code=422,
+            detail="Vehicle intake contains duplicate identifiers after normalization.",
+        )
+
     raw_payload = dict(body.raw_payload)
     if body.specification_id is not None:
         raw_payload["reported_specification_id"] = str(body.specification_id)
