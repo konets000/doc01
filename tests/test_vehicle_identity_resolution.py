@@ -28,9 +28,11 @@ def _create_selling_authorization(
     *,
     exclusive: bool,
     expected_activation_status: int = 200,
+    assertion_vehicle_id: str | None = None,
 ) -> str:
+    evidence_vehicle_id = assertion_vehicle_id or vehicle_id
     claim = client.post(
-        f"/api/v1/vehicles/{vehicle_id}/claims",
+        f"/api/v1/vehicles/{evidence_vehicle_id}/claims",
         json={
             "predicate_code": "ownership.selling_authority",
             "value": {
@@ -46,7 +48,7 @@ def _create_selling_authorization(
     assertion_id = claim.json()["assertion_id"]
 
     uploaded = client.post(
-        f"/api/v1/vehicles/{vehicle_id}/assertions/{assertion_id}/evidence",
+        f"/api/v1/vehicles/{evidence_vehicle_id}/assertions/{assertion_id}/evidence",
         data={
             "title": "Signed vehicle selling mandate",
             "artifact_type": "document",
@@ -472,7 +474,6 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     )
     assert blocked_match.status_code == 409
 
-    # The intake submitter already has the vehicle relationship needed to create the claims.
     seller_id = submitter_id
     seller_token = submitter_token
     principal_id, principal_token = _actor(f"Merge mandate principal {uuid4()}")
@@ -556,6 +557,7 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
         reviewer_token,
         exclusive=True,
         expected_activation_status=409,
+        assertion_vehicle_id=vehicle_a,
     )
 
     canonical = client.get(
