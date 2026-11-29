@@ -257,6 +257,31 @@ CREATE TABLE identity.identifier_assignment_status_history (
 CREATE INDEX identifier_assignment_status_history_time_idx
     ON identity.identifier_assignment_status_history (assignment_id, changed_at DESC);
 
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM identity.vehicle_identifier_assignment assignment
+         WHERE assignment.verification_status = 'verified'
+           AND (
+               assignment.evidence_assertion_id IS NULL
+               OR NOT EXISTS (
+                   SELECT 1
+                     FROM evidence.assertion assertion
+                    WHERE assertion.assertion_id = assignment.evidence_assertion_id
+                      AND assertion.epistemic_status = 'verified'
+                      AND identity.resolve_canonical_vehicle_id(assertion.subject_entity_id)
+                          = identity.resolve_canonical_vehicle_id(assignment.vehicle_id)
+               )
+           )
+    ) THEN
+        RAISE EXCEPTION
+            'Existing verified identifier assignments without matching verified evidence require manual remediation before migration 0016'
+            USING ERRCODE = '23514';
+    END IF;
+END;
+$;
+
 CREATE FUNCTION identity.require_evidence_for_verified_identifier() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -265,6 +290,14 @@ DECLARE
     assertion_status TEXT;
     expected_predicate TEXT;
 BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.verification_status = 'verified' THEN
+            RAISE EXCEPTION 'Identifier assignments must enter as unverified and pass the evidence-backed review workflow'
+                USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+
     IF OLD.verification_status = 'verified'
        AND NEW.verification_status NOT IN ('verified', 'disputed', 'superseded') THEN
         RAISE EXCEPTION 'A verified identifier cannot be silently downgraded or returned to unverified'
@@ -315,7 +348,7 @@ END;
 $$;
 
 CREATE TRIGGER identifier_verification_requires_evidence
-    BEFORE UPDATE OF verification_status ON identity.vehicle_identifier_assignment
+    BEFORE INSERT OR UPDATE OF verification_status ON identity.vehicle_identifier_assignment
     FOR EACH ROW EXECUTE FUNCTION identity.require_evidence_for_verified_identifier();
 
 CREATE FUNCTION identity.capture_identifier_assignment_status() RETURNS TRIGGER
