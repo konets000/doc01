@@ -6,11 +6,11 @@ The initial implementation is a modular monolith backed by PostgreSQL. Domain bo
 
 ## Current implementation status
 
-The implementation branch contains the foundation API, sixteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. Canonical catalog writes are steward-restricted, and read APIs expose brands, aliases, generations, market specifications, powertrains and attributes. Provider ingestion and catalog reconciliation are designed but not yet implemented.
+The implementation branch contains the foundation API, seventeen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. Canonical catalog writes are steward-restricted, and read APIs expose brands, aliases, generations, market specifications, powertrains and attributes. Inventory has audited position/availability transitions, mandate revocation with immediate suspension of affected open positions, and live advertising-eligibility checks. Provider ingestion and catalog reconciliation are designed but not yet implemented.
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-The latest main-branch CI run ([#40](https://github.com/konets000/doc01/actions/runs/46319304224)) passed lint, all 16 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
+The latest main-branch CI run ([#46](https://github.com/konets000/doc01/actions/runs/46320136103)) passed lint, all 17 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
 
 Read the current assessment and execution baseline:
 - [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
@@ -96,4 +96,4 @@ Production deployment must use a persistent private evidence volume, encrypted s
 
 ## Project status
 
-The immediate work is release discipline (WP-00), catalog governance (WP-05) and inventory lifecycle (WP-06), alongside the documented residuals in the already-merged WP-01–04 slices. Reliable outbox/operations (WP-07) must precede public operation and external side effects. Commercial supply and the web application follow those contracts. See the current audit and completion plan for dependencies, acceptance tests and release gates.
+The immediate work is release discipline (WP-00), licensed catalog ingestion/reconciliation (WP-05), and the remaining inventory controls (WP-06): vehicle-wide exclusivity, cost history and reconciliation. The initial WP-06 state/mandate slice is merged. Reliable outbox/operations (WP-07) must precede public operation and external side effects. Commercial supply and the web application follow those contracts. See the current audit and completion plan for dependencies, acceptance tests and release gates.
