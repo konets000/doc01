@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
@@ -353,10 +354,14 @@ class ProviderMappingVersionCreate(APIModel):
     adapter_version: str = Field(min_length=1, max_length=80)
     provider_schema_version: str | None = Field(default=None, max_length=120)
     mapping_version: str = Field(min_length=1, max_length=80)
-    mapping_definition: dict[str, Any] = Field(min_length=1)
+    mapping_definition: dict[str, Any]
 
     @model_validator(mode="after")
     def validate_mapping(self) -> "ProviderMappingVersionCreate":
         if not self.mapping_definition:
             raise ValueError("mapping_definition cannot be empty.")
+        try:
+            json.dumps(self.mapping_definition, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("mapping_definition must contain only finite JSON values.") from exc
         return self
