@@ -158,13 +158,14 @@ Payment, physical handover and legal ownership transfer are separate outcomes. A
 6. **Mandate consent:** an agent cannot establish their own authority merely by creating a request with another participant as principal. Principal authorization and reviewer independence must be demonstrated.
 7. **Current access:** a historic relationship does not grant current access. Authorization checks evaluate active status, valid time, revocation, scope and confidentiality.
 8. **Inventory control:** a position requires active authority for the same vehicle and participant. Authority revocation/expiry must suspend downstream advertising and prevent new reservations.
-9. **Availability:** reservation and sale transitions are concurrency-safe and time-bounded. Two buyers cannot hold the same exclusive inventory simultaneously.
-10. **Commercial versioning:** accepted offer terms are immutable. Changes create a new version; a listing references the version it publishes.
-11. **Price semantics:** values retain currency, precision, source, observed time and type. Asking prices, offers, accepted prices and realized transaction prices are distinct.
-12. **Transaction decomposition:** agreement, payment, inspection, handover and legal transfer are independent steps with explicit prerequisites and failure/compensation paths.
-13. **Internationality:** country-specific rules are configuration/workflow modules, not global hard-coded assumptions.
-14. **AI boundaries:** models may identify candidates, estimate values or recommend actions, but cannot convert an unsupported assertion into verified truth or silently perform legally consequential decisions.
-15. **Historical integrity:** corrections preserve what the platform knew at the time. Model evaluation uses only information available at prediction time.
+9. **Inventory-position cardinality:** each selling authorization may control at most one non-closed position. Open, suspended and disputed positions occupy the slot; closing releases it. Offer versions and listing channels attach to the position rather than duplicating inventory.
+10. **Availability:** reservation and sale transitions are concurrency-safe and time-bounded. Two buyers cannot hold the same exclusive inventory simultaneously.
+11. **Commercial versioning:** accepted offer terms are immutable. Changes create a new version; a listing references the version it publishes.
+12. **Price semantics:** values retain currency, precision, source, observed time and type. Asking prices, offers, accepted prices and realized transaction prices are distinct.
+13. **Transaction decomposition:** agreement, payment, inspection, handover and legal transfer are independent steps with explicit prerequisites and failure/compensation paths.
+14. **Internationality:** country-specific rules are configuration/workflow modules, not global hard-coded assumptions.
+15. **AI boundaries:** models may identify candidates, estimate values or recommend actions, but cannot convert an unsupported assertion into verified truth or silently perform legally consequential decisions.
+16. **Historical integrity:** corrections preserve what the platform knew at the time. Model evaluation uses only information available at prediction time.
 
 ## 5. Cross-domain command and event rules
 

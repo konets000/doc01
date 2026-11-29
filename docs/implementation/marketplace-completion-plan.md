@@ -202,12 +202,14 @@ Tasks:
 - Add inventory cost create/read/correct workflows with currency and evidence references.
 - Add reconciliation for stuck or inconsistent inventory state.
 - Prevent overlapping active availability/reservation windows where exclusivity applies.
+- Enforce at most one non-closed inventory position per selling authorization; suspended/disputed positions retain the slot and terminal closure releases it.
 
 Acceptance:
 - Every state transition has valid and invalid transition tests.
 - Revoked/expired authority suspends publication eligibility and blocks new commercial commitments.
 - Two concurrent operations cannot produce contradictory availability.
 - Historical availability and cost records remain traceable.
+- A second open/suspended/disputed position under the same mandate is rejected; closing the position permits a new one.
 
 ### WP-07 — Reliable events, integrations and production operations
 **Priority:** P0 before external side effects or public operation  
