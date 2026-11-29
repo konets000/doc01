@@ -175,3 +175,7 @@ class MembershipRevoke(APIModel):
 class SellingAuthorizationResponse(APIModel):
     decision: Literal["accepted", "rejected"]
     note: str = Field(min_length=12, max_length=2000)
+
+
+class ResourceAccessRevoke(APIModel):
+    reason: str = Field(min_length=12, max_length=2000)
