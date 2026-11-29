@@ -6,7 +6,7 @@ The initial implementation is a modular monolith backed by PostgreSQL. Domain bo
 
 ## Current implementation status
 
-The implementation branch contains the foundation API, fifteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and PostgreSQL integration tests. It supports initial catalog records, vehicle intake, identifiers, source-attributed assertions, evidence-backed verification, selling-authority consent and inventory intake.
+The implementation branch contains the foundation API, sixteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. It supports catalog records, identifier-based intake, explainable candidate review, evidence-backed identifier verification, controlled canonical redirects, source-attributed assertions, selling-authority consent and inventory intake.
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
@@ -32,6 +32,19 @@ Read the current assessment and execution baseline:
 - Asking prices, proposals, accepted prices and realized transaction prices are distinct.
 - The canonical model is international. Country-specific operating rules belong in jurisdiction-specific workflows and configuration.
 - AI can assist with retrieval, matching and estimation; it cannot turn unsupported information into verified truth.
+
+## Vehicle identity resolution
+
+New submissions with identifiers should use `POST /api/v1/vehicle-intakes` rather than the compatibility `POST /api/v1/vehicles` endpoint. The resolution service stores the original and normalized identifier values, creates explainable candidates, and either creates a provisional identity, matches an existing identity under the conservative verified-VIN/chassis rule, or sends an ambiguous/conflicting case to the platform review queue.
+
+Platform reviewers can use:
+- `GET /api/v1/vehicle-resolution-cases` and `GET /api/v1/vehicle-resolution-cases/{id}` for the review queue and candidate reasons.
+- `POST /api/v1/vehicle-resolution-cases/{id}/decision` for an explicit match/new/unresolved/conflict/reject decision.
+- `POST /api/v1/vehicle-identifiers/{assignment_id}/verify` to verify an identifier using an already verified, evidence-backed assertion of the corresponding type.
+- `POST /api/v1/vehicle-resolution-cases/{id}/merge` to create a reviewed canonical redirect while preserving old IDs and historical records.
+- `GET /api/v1/vehicle-identities/{vehicle_id}/canonical` to inspect the canonical ID and aliases.
+
+Initial match scores are ranking heuristics, not calibrated probabilities. Automatic matching is restricted to one unique current verified VIN or chassis target with all verified identifier matches agreeing. Ambiguous or contradictory cases require human review. The current normalization is syntax-level; it is not a manufacturer/registry VIN decoder and does not replace jurisdiction-specific registration validation.
 
 ## Technology
 

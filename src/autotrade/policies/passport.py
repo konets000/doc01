@@ -59,6 +59,18 @@ def resolve_vehicle_passport_access(
     Historical rows, unverified ownership claims, expired mandates, revoked
     grants and closed inventory positions do not grant current access.
     """
+    canonical = connection.execute(
+        """
+        SELECT identity.resolve_canonical_vehicle_id(%s) AS canonical_vehicle_id
+          FROM identity.vehicle_unit
+         WHERE entity_id = %s
+        """,
+        (vehicle_id, vehicle_id),
+    ).fetchone()
+    if canonical is None:
+        raise HTTPException(status_code=404, detail="Physical vehicle not found.")
+    vehicle_id = canonical["canonical_vehicle_id"]
+
     if {"platform:verify", "platform:manage_participants"}.intersection(actor.roles):
         return PassportAccess(level="platform")
 
@@ -66,7 +78,7 @@ def resolve_vehicle_passport_access(
         """
         SELECT interest.participant_id
           FROM ownership.ownership_interest interest
-         WHERE interest.vehicle_id = %s
+         WHERE interest.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND interest.epistemic_status = 'verified'
            AND interest.valid_during @> clock_timestamp()
            AND interest.recorded_during @> clock_timestamp()
@@ -105,7 +117,7 @@ def resolve_vehicle_passport_access(
           JOIN ownership.selling_authorization authz
             ON authz.authorization_id = inv_position.authorization_id
            AND authz.vehicle_id = inv_position.vehicle_id
-         WHERE inv_position.vehicle_id = %s
+         WHERE inv_position.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND inv_position.position_status = 'open'
            AND authz.authorized_party_id = inv_position.participant_id
            AND authz.authorization_status = 'active'
@@ -162,7 +174,7 @@ def resolve_vehicle_passport_access(
         """
         SELECT authz.authorized_party_id
           FROM ownership.selling_authorization authz
-         WHERE authz.vehicle_id = %s
+         WHERE authz.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND authz.authorization_status = 'active'
            AND authz.valid_during @> clock_timestamp()
            AND authz.permissions && ARRAY[
@@ -255,7 +267,7 @@ def resolve_vehicle_passport_access(
         """
         SELECT access_grant_id
           FROM identity.vehicle_access_grant
-         WHERE vehicle_id = %s
+         WHERE vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND participant_id = %s
            AND access_level = 'contributor'
            AND access_status = 'active'

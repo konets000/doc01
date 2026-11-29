@@ -337,7 +337,7 @@ def test_authentication_and_reference_data(api_client):
     assert api_client.get("/health/live").json() == {"status": "alive"}
     ready = api_client.get("/health/ready")
     assert ready.status_code == 200
-    assert ready.json()["migrations_applied"] >= 15
+    assert ready.json()["migrations_applied"] >= 16
 
     assert api_client.get("/api/v1/reference/currencies").status_code == 200
     assert api_client.get("/api/v1/catalog/manufacturers").status_code == 200

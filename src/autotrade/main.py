@@ -9,6 +9,7 @@ from autotrade.routes import (
     authority,
     catalog,
     evidence,
+    identity,
     inventory,
     participants,
     reference,
@@ -42,6 +43,7 @@ app.include_router(vehicles.router, prefix="/api/v1")
 app.include_router(authority.router, prefix="/api/v1")
 app.include_router(evidence.router, prefix="/api/v1")
 app.include_router(inventory.router, prefix="/api/v1")
+app.include_router(identity.router, prefix="/api/v1")
 
 
 @app.get("/health/live", tags=["health"])

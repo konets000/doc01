@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 from typing import Annotated, Any
-from unicodedata import normalize
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,19 +11,25 @@ from psycopg.types.range import Range
 from autotrade.auth import Actor, get_current_actor
 from autotrade.db import get_connection
 from autotrade.events import record_event
+from autotrade.identity_resolution import normalize_identifier
 from autotrade.policies.passport import resolve_vehicle_passport_access
 from autotrade.schemas import ClaimCreate, IdentifierCreate, ResourceAccessRevoke, VehicleIntake
 
 router = APIRouter(tags=["vehicles"])
 
 
-def _vehicle_exists(connection: Connection, vehicle_id: UUID) -> None:
-    exists = connection.execute(
-        "SELECT 1 FROM identity.vehicle_unit WHERE entity_id = %s",
+def _vehicle_exists(connection: Connection, vehicle_id: UUID) -> UUID:
+    row = connection.execute(
+        """
+        SELECT identity.resolve_canonical_vehicle_id(entity_id) AS canonical_vehicle_id
+          FROM identity.vehicle_unit
+         WHERE entity_id = %s
+        """,
         (vehicle_id,),
     ).fetchone()
-    if exists is None:
+    if row is None:
         raise HTTPException(status_code=404, detail="Physical vehicle not found.")
+    return row["canonical_vehicle_id"]
 
 
 @router.post("/vehicles", status_code=status.HTTP_201_CREATED)
@@ -78,6 +83,30 @@ def create_vehicle(
                 (input_record["input_record_id"],),
             ).fetchone()
 
+            connection.execute(
+                """
+                UPDATE identity.resolution_case
+                   SET case_status = 'resolved_new', closed_at = %s
+                 WHERE resolution_case_id = %s
+                """,
+                (now, resolution_case["resolution_case_id"]),
+            )
+            connection.execute(
+                """
+                INSERT INTO identity.decision
+                    (resolution_case_id, outcome, selected_vehicle_id, decided_by,
+                     rationale, decision_source, decision_metadata)
+                VALUES (%s, 'created_new', %s, %s, %s, 'system', %s)
+                """,
+                (
+                    resolution_case["resolution_case_id"],
+                    vehicle_id,
+                    actor.participant_id,
+                    "The direct vehicle creation endpoint explicitly requested a new provisional identity; no duplicate match was performed.",
+                    Jsonb({"resolution_method": "direct_create", "matching_version": 1}),
+                ),
+            )
+
             if body.specification_id:
                 connection.execute(
                     """
@@ -124,50 +153,99 @@ def assign_identifier(
     actor: Annotated[Actor, Depends(get_current_actor)],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
-    _vehicle_exists(connection, vehicle_id)
-    original = body.value.strip()
-    normalized = normalize("NFKC", original).upper()
+    vehicle_id = _vehicle_exists(connection, vehicle_id)
+    resolve_vehicle_passport_access(connection, actor, vehicle_id=vehicle_id)
+    try:
+        normalized_identifier = normalize_identifier(
+            body.identifier_type,
+            body.issuing_authority,
+            body.jurisdiction_id,
+            body.value,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    original = normalized_identifier.original_value
+    normalized = normalized_identifier.normalized_value
+    issuing_authority = normalized_identifier.issuing_authority
     now = datetime.now(timezone.utc)
 
+    lock_key = "|".join(
+        (
+            normalized_identifier.identifier_type,
+            normalized_identifier.issuing_authority,
+            str(normalized_identifier.jurisdiction_id or ""),
+            normalized_identifier.normalized_value,
+        )
+    )
     try:
         with connection.transaction():
-            inserted = connection.execute(
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (lock_key,),
+            )
+            existing = connection.execute(
                 """
-                INSERT INTO identity.vehicle_identifier
-                    (identifier_type, issuing_authority, jurisdiction_id, original_value, normalized_value)
-                VALUES (%s, %s, %s, %s, %s)
-                ON CONFLICT (identifier_type, issuing_authority, jurisdiction_id, normalized_value)
-                DO NOTHING
-                RETURNING identifier_id
+                SELECT identifier_id
+                  FROM identity.vehicle_identifier
+                 WHERE identifier_type = %s
+                   AND lower(btrim(issuing_authority)) = %s
+                   AND jurisdiction_id IS NOT DISTINCT FROM %s
+                   AND normalized_value = %s
+                 ORDER BY created_at, identifier_id
+                 LIMIT 1
                 """,
                 (
                     body.identifier_type,
-                    body.issuing_authority.strip(),
+                    issuing_authority,
                     body.jurisdiction_id,
-                    original,
                     normalized,
                 ),
             ).fetchone()
-            if inserted:
-                identifier_id = inserted["identifier_id"]
+            if existing is not None:
+                identifier_id = existing["identifier_id"]
             else:
-                existing = connection.execute(
+                inserted = connection.execute(
                     """
-                    SELECT identifier_id
-                      FROM identity.vehicle_identifier
-                     WHERE identifier_type = %s
-                       AND issuing_authority = %s
-                       AND jurisdiction_id IS NOT DISTINCT FROM %s
-                       AND normalized_value = %s
+                    INSERT INTO identity.vehicle_identifier
+                        (identifier_type, issuing_authority, jurisdiction_id,
+                         original_value, normalized_value)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (identifier_type, issuing_authority, jurisdiction_id, normalized_value)
+                    DO NOTHING
+                    RETURNING identifier_id
                     """,
                     (
                         body.identifier_type,
-                        body.issuing_authority.strip(),
+                        issuing_authority,
                         body.jurisdiction_id,
+                        original,
                         normalized,
                     ),
                 ).fetchone()
-                identifier_id = existing["identifier_id"]
+                if inserted is not None:
+                    identifier_id = inserted["identifier_id"]
+                else:
+                    raced = connection.execute(
+                        """
+                        SELECT identifier_id
+                          FROM identity.vehicle_identifier
+                         WHERE identifier_type = %s
+                           AND lower(btrim(issuing_authority)) = %s
+                           AND jurisdiction_id IS NOT DISTINCT FROM %s
+                           AND normalized_value = %s
+                         ORDER BY created_at, identifier_id
+                         LIMIT 1
+                        """,
+                        (
+                            body.identifier_type,
+                            issuing_authority,
+                            body.jurisdiction_id,
+                            normalized,
+                        ),
+                    ).fetchone()
+                    if raced is None:
+                        raise RuntimeError("Identifier insert did not return or find a canonical identifier.")
+                    identifier_id = raced["identifier_id"]
 
             assignment = connection.execute(
                 """
@@ -217,7 +295,8 @@ def create_vehicle_claim(
     actor: Annotated[Actor, Depends(get_current_actor)],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
-    _vehicle_exists(connection, vehicle_id)
+    vehicle_id = _vehicle_exists(connection, vehicle_id)
+    resolve_vehicle_passport_access(connection, actor, vehicle_id=vehicle_id)
     now = datetime.now(timezone.utc)
 
     with connection.transaction():
@@ -287,6 +366,7 @@ def get_vehicle_passport(
     actor: Annotated[Actor, Depends(get_current_actor)],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
+    vehicle_id = _vehicle_exists(connection, vehicle_id)
     vehicle = connection.execute(
         """
         SELECT entity_id AS vehicle_id, identity_status, created_at
@@ -295,8 +375,6 @@ def get_vehicle_passport(
         """,
         (vehicle_id,),
     ).fetchone()
-    if vehicle is None:
-        raise HTTPException(status_code=404, detail="Physical vehicle not found.")
 
     access = resolve_vehicle_passport_access(
         connection,
@@ -320,7 +398,7 @@ def get_vehicle_passport(
                assignment.recorded_during::text AS recorded_during
           FROM identity.vehicle_identifier_assignment assignment
           JOIN identity.vehicle_identifier identifier USING (identifier_id)
-         WHERE assignment.vehicle_id = %s
+         WHERE assignment.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND assignment.valid_during @> clock_timestamp()
            AND assignment.recorded_during @> clock_timestamp()
            AND (%s OR assignment.assigned_by = %s)
@@ -359,7 +437,7 @@ def get_vehicle_passport(
                source.source_type
           FROM evidence.assertion assertion
           JOIN evidence.source source USING (source_id)
-         WHERE assertion.subject_entity_id = %s
+         WHERE assertion.subject_entity_id = ANY(identity.vehicle_alias_ids(%s))
            AND assertion.recorded_during @> clock_timestamp()
            AND (%s OR assertion.valid_during @> clock_timestamp())
            AND (%s OR assertion.created_by = %s)
@@ -391,7 +469,7 @@ def get_vehicle_passport(
             ON specification.entity_id = record.specification_id
           JOIN core.jurisdiction jurisdiction
             ON jurisdiction.jurisdiction_id = specification.jurisdiction_id
-         WHERE record.vehicle_id = %s
+         WHERE record.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
            AND record.valid_during @> clock_timestamp()
            AND record.recorded_during @> clock_timestamp()
            AND (%s OR record.created_by = %s)
@@ -413,7 +491,7 @@ def get_vehicle_passport(
               FROM ownership.ownership_interest interest
               JOIN participants.participant participant
                 ON participant.entity_id = interest.participant_id
-             WHERE interest.vehicle_id = %s
+             WHERE interest.vehicle_id = ANY(identity.vehicle_alias_ids(%s))
                AND interest.valid_during @> clock_timestamp()
                AND interest.recorded_during @> clock_timestamp()
                AND (%s OR interest.participant_id = %s)
