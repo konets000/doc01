@@ -7,7 +7,12 @@ from fastapi.responses import JSONResponse
 from psycopg import Connection
 from psycopg.errors import CheckViolation, ExclusionViolation, ForeignKeyViolation, UniqueViolation
 
-from autotrade.auth import Actor, get_current_actor, require_organization_permission
+from autotrade.auth import (
+    Actor,
+    assert_organization_permission,
+    get_current_actor,
+    require_organization_permission,
+)
 from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.schemas import (
@@ -185,36 +190,51 @@ def invite_organization_member(
     if target["participant_kind"] != "person":
         raise HTTPException(status_code=422, detail="Organization membership can only be granted to a person.")
 
-    active_membership = connection.execute(
-        """
-        SELECT 1
-          FROM participants.organization_membership
-         WHERE organization_id = %s
-           AND person_id = %s
-           AND membership_status = 'active'
-        """,
-        (organization_id, body.person_id),
-    ).fetchone()
-    if active_membership:
-        raise HTTPException(status_code=409, detail="This person is already an active organization member.")
-
-    pending_invitation = connection.execute(
-        """
-        SELECT 1
-          FROM participants.organization_membership_invitation
-         WHERE organization_id = %s
-           AND invited_person_id = %s
-           AND invitation_status = 'pending'
-           AND valid_during @> clock_timestamp()
-        """,
-        (organization_id, body.person_id),
-    ).fetchone()
-    if pending_invitation:
-        raise HTTPException(status_code=409, detail="A valid invitation already exists for this person.")
-
     invitation_id = uuid4()
     try:
         with connection.transaction():
+            organization = connection.execute(
+                """
+                SELECT participant_kind
+                  FROM participants.participant
+                 WHERE entity_id = %s
+                 FOR UPDATE
+                """,
+                (organization_id,),
+            ).fetchone()
+            if organization is None or organization["participant_kind"] != "organization":
+                raise HTTPException(status_code=404, detail="Organization not found.")
+            assert_organization_permission(
+                connection, actor, organization_id, "organization:manage_members"
+            )
+
+            active_membership = connection.execute(
+                """
+                SELECT 1
+                  FROM participants.organization_membership
+                 WHERE organization_id = %s
+                   AND person_id = %s
+                   AND membership_status = 'active'
+                """,
+                (organization_id, body.person_id),
+            ).fetchone()
+            if active_membership:
+                raise HTTPException(status_code=409, detail="This person is already an active organization member.")
+
+            pending_invitation = connection.execute(
+                """
+                SELECT 1
+                  FROM participants.organization_membership_invitation
+                 WHERE organization_id = %s
+                   AND invited_person_id = %s
+                   AND invitation_status = 'pending'
+                   AND valid_during @> clock_timestamp()
+                """,
+                (organization_id, body.person_id),
+            ).fetchone()
+            if pending_invitation:
+                raise HTTPException(status_code=409, detail="A valid invitation already exists for this person.")
+
             connection.execute(
                 """
                 INSERT INTO participants.organization_membership_invitation
@@ -270,6 +290,29 @@ def accept_membership_invitation(
     result: dict | None = None
 
     with connection.transaction():
+        invitation_reference = connection.execute(
+            """
+            SELECT organization_id
+              FROM participants.organization_membership_invitation
+             WHERE invitation_id = %s
+            """,
+            (invitation_id,),
+        ).fetchone()
+        if invitation_reference is None:
+            raise HTTPException(status_code=404, detail="Membership invitation not found.")
+
+        organization = connection.execute(
+            """
+            SELECT participant_kind
+              FROM participants.participant
+             WHERE entity_id = %s
+             FOR UPDATE
+            """,
+            (invitation_reference["organization_id"],),
+        ).fetchone()
+        if organization is None or organization["participant_kind"] != "organization":
+            raise HTTPException(status_code=404, detail="Organization not found.")
+
         invitation = connection.execute(
             """
             SELECT invitation_id, organization_id, invited_person_id, requested_role_codes,
@@ -417,6 +460,21 @@ def revoke_organization_membership(
     now = datetime.now(timezone.utc)
 
     with connection.transaction():
+        organization = connection.execute(
+            """
+            SELECT participant_kind
+              FROM participants.participant
+             WHERE entity_id = %s
+             FOR UPDATE
+            """,
+            (organization_id,),
+        ).fetchone()
+        if organization is None or organization["participant_kind"] != "organization":
+            raise HTTPException(status_code=404, detail="Organization not found.")
+        assert_organization_permission(
+            connection, actor, organization_id, "organization:manage_members"
+        )
+
         membership = connection.execute(
             """
             SELECT membership_id, person_id, membership_status, valid_during
