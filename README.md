@@ -10,7 +10,7 @@ The main branch contains the foundation API, 19 ordered PostgreSQL migrations, l
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-The latest main-branch CI run ([#62](https://github.com/konets000/doc01/actions/runs/46321141059)) passed lint, all 19 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
+The latest main-branch CI run ([#64](https://github.com/konets000/doc01/actions/runs/46321488196)) passed lint, all 19 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
 
 Read the current assessment and execution baseline:
 - [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
@@ -20,7 +20,7 @@ Read the current assessment and execution baseline:
 - [System architecture](docs/architecture/system.md)
 - [Historical design traceability](docs/source-traceability.md)
 - [Catalog ingestion and reconciliation decision](docs/architecture/decisions/ADR-0006-catalog-ingestion-and-reconciliation.md)
-- [Canonical vehicle mandate exclusivity decision](docs/architecture/decisions/ADR-0007-canonical-vehicle-exclusivity.md)
+- [Canonical vehicle mandate exclusivity decision](docs/architecture/decisions/ADR-0007-exclusive-selling-mandate-concurrency.md)
 - [Original design transcript](docs/archive/model01-source.txt)
 
 ## Architectural principles
