@@ -174,3 +174,36 @@ def test_unverified_or_expired_ownership_rows_do_not_grant_passport_access(api_c
     )
     assert submitter_passport.status_code == 200
     assert submitter_passport.json()["access"]["level"] == "contributor"
+
+
+def test_contributor_can_revoke_own_vehicle_access_grant(api_client):
+    client = api_client
+    contributor_id, contributor_token = _actor(f"Self-revoking contributor {uuid4()}")
+    vehicle_id = _vehicle(client, contributor_token)
+
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        grant = connection.execute(
+            """
+            SELECT access_grant_id
+              FROM identity.vehicle_access_grant
+             WHERE vehicle_id = %s
+               AND participant_id = %s
+               AND access_status = 'active'
+            """,
+            (vehicle_id, contributor_id),
+        ).fetchone()
+    assert grant is not None
+
+    response = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/access-grants/{grant['access_grant_id']}/revoke",
+        json={"reason": "I no longer need access to this intake."},
+        headers=_headers(contributor_token),
+    )
+    assert response.status_code == 200, response.text
+
+    denied = client.get(
+        f"/api/v1/vehicles/{vehicle_id}/passport",
+        headers=_headers(contributor_token),
+    )
+    assert denied.status_code == 403
