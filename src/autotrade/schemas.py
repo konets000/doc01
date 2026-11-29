@@ -246,3 +246,8 @@ class VehicleIdentityMergeCreate(APIModel):
         if self.redirected_vehicle_id == self.canonical_vehicle_id:
             raise ValueError("A vehicle cannot be redirected to itself.")
         return self
+
+
+class IdentifierVerification(APIModel):
+    evidence_assertion_id: UUID
+    notes: str = Field(min_length=12, max_length=2000)
