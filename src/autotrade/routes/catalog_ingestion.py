@@ -243,13 +243,18 @@ def create_import_job(
             raise HTTPException(status_code=404, detail="Catalog provider not found.")
         existing = connection.execute(
             """
-            SELECT import_job_id, job_status
+            SELECT import_job_id, job_status, requested_scope
               FROM catalog.import_job
              WHERE provider_id = %s AND idempotency_key = %s
             """,
             (provider_id, body.idempotency_key.strip()),
         ).fetchone()
         if existing is not None:
+            if existing["requested_scope"] != body.requested_scope:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The idempotency key was already used with a different import scope.",
+                )
             response.status_code = status.HTTP_200_OK
             return {
                 "import_job_id": str(existing["import_job_id"]),
