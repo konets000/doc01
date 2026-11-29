@@ -276,8 +276,10 @@ def create_import_job(
                 (import_job_id, provider_id, adapter_version_snapshot,
                  provider_schema_version_snapshot, mapping_version_snapshot,
                  license_reference_snapshot, permitted_uses_snapshot,
+                 attribution_required_snapshot, attribution_text_snapshot, license_valid_until_snapshot,
+                 policy_reviewed_at_snapshot, policy_reviewed_by_snapshot,
                  job_status, idempotency_key, requested_scope, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s)
             """,
             (
                 job_id,
@@ -287,6 +289,11 @@ def create_import_job(
                 provider["mapping_version"],
                 provider["license_reference"],
                 provider["permitted_uses"],
+                provider["attribution_required"],
+                provider["attribution_text"],
+                provider["license_valid_until"],
+                provider["policy_reviewed_at"],
+                provider["policy_reviewed_by"],
                 body.idempotency_key.strip(),
                 Jsonb(body.requested_scope),
                 actor.participant_id,
@@ -553,7 +560,11 @@ def get_import_job(
         SELECT job.import_job_id, job.provider_id, provider.provider_code,
                job.job_status, job.requested_scope, job.source_cursor, job.completion_note,
                job.created_by, job.created_at, job.started_at, job.completed_at,
-               job.adapter_version_snapshot, job.mapping_version_snapshot,
+               job.adapter_version_snapshot, job.provider_schema_version_snapshot,
+               job.mapping_version_snapshot, job.license_reference_snapshot,
+               job.permitted_uses_snapshot, job.attribution_required_snapshot,
+               job.attribution_text_snapshot, job.license_valid_until_snapshot,
+               job.policy_reviewed_at_snapshot, job.policy_reviewed_by_snapshot,
                count(record.import_record_id) AS received_records
           FROM catalog.import_job job
           JOIN catalog.data_provider provider ON provider.provider_id = job.provider_id
