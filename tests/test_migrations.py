@@ -11,7 +11,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from autotrade.config import get_settings
 from autotrade.migrate import apply_migrations
 
-PREVIOUS_SCHEMA_VERSION = "0021_stabilize_canonical_identity_mandate_locks.sql"
+PREVIOUS_SCHEMA_VERSION = "0020_merge_mandate_exclusivity.sql"
 CURRENT_SCHEMA_VERSION = "0022_one_nonclosed_inventory_position_per_authorization.sql"
 
 
@@ -50,16 +50,19 @@ def test_upgrade_from_previous_schema_is_idempotent_and_preserves_checksums(
         target_version=PREVIOUS_SCHEMA_VERSION,
     )
     assert applied_previous[-1] == PREVIOUS_SCHEMA_VERSION
-    assert len(applied_previous) == 21
+    assert len(applied_previous) == 20
 
     with psycopg.connect(migration_database_url) as connection:
         previous_count = connection.execute(
             "SELECT count(*) FROM public.schema_migrations"
         ).fetchone()[0]
-    assert previous_count == 21
+    assert previous_count == 20
 
     upgraded = apply_migrations(migration_database_url)
-    assert upgraded == [CURRENT_SCHEMA_VERSION]
+    assert upgraded == [
+        "0021_stabilize_canonical_identity_mandate_locks.sql",
+        CURRENT_SCHEMA_VERSION,
+    ]
     assert apply_migrations(migration_database_url) == []
 
     with psycopg.connect(migration_database_url) as connection:
