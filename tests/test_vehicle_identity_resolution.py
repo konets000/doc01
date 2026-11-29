@@ -115,6 +115,95 @@ def _assignment_id(vehicle_id: str, identifier_type: str, normalized_value: str)
     return row[0]
 
 
+def _activate_selling_authorization(
+    client,
+    vehicle_id: str,
+    seller_id: str,
+    seller_token: str,
+    principal_id: str,
+    principal_token: str,
+    reviewer_token: str,
+    *,
+    exclusive: bool,
+) -> str:
+    authority_claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": "ownership.selling_authority",
+            "value": {
+                "principal_party_id": principal_id,
+                "authorized_party_id": seller_id,
+                "permissions": ["advertise", "negotiate"],
+            },
+            "source_display_name": "Signed seller mandate",
+        },
+        headers=_headers(seller_token),
+    )
+    assert authority_claim.status_code == 201, authority_claim.text
+    assertion_id = authority_claim.json()["assertion_id"]
+
+    uploaded = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/assertions/{assertion_id}/evidence",
+        data={
+            "title": "Signed vehicle selling mandate",
+            "artifact_type": "document",
+            "confidentiality": "restricted",
+        },
+        files={
+            "file": (
+                "signed-mandate.pdf",
+                b"%PDF-1.7\\nDOC01 merge mandate evidence\\n",
+                "application/pdf",
+            )
+        },
+        headers=_headers(seller_token),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+
+    verified = client.post(
+        f"/api/v1/assertions/{assertion_id}/verify",
+        json={
+            "outcome": "confirmed",
+            "notes": "The signed mandate supports the named parties and permissions.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert verified.status_code == 200, verified.text
+
+    requested = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/selling-authorizations",
+        json={
+            "principal_party_id": principal_id,
+            "permissions": ["advertise", "negotiate"],
+            "exclusive": exclusive,
+        },
+        headers=_headers(seller_token),
+    )
+    assert requested.status_code == 201, requested.text
+    authorization_id = requested.json()["authorization_id"]
+
+    consent = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/respond",
+        json={
+            "decision": "accepted",
+            "note": "I approve these exact vehicle selling mandate terms.",
+        },
+        headers=_headers(principal_token),
+    )
+    assert consent.status_code == 200, consent.text
+
+    activated = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/activate",
+        json={
+            "evidence_assertion_id": assertion_id,
+            "review_note": "The signed authority evidence and principal consent were reviewed.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert activated.status_code == 200, activated.text
+    return authorization_id
+
+
 def test_vehicle_intake_creates_provisional_identity_when_no_candidate_exists(api_client):
     client = api_client
     _, submitter_token = _actor(f"First-time submitter {uuid4()}")
@@ -355,6 +444,29 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     assert conflict_body["resolution"] == "conflict"
     assert conflict_body["candidate_count"] == 2
 
+    seller_id, seller_token = _actor(f"Merge mandate seller {uuid4()}")
+    principal_id, principal_token = _actor(f"Merge mandate principal {uuid4()}")
+    exclusive_authorization_id = _activate_selling_authorization(
+        client,
+        vehicle_a,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=True,
+    )
+    nonexclusive_authorization_id = _activate_selling_authorization(
+        client,
+        vehicle_b,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=False,
+    )
+
     blocked_match = client.post(
         f"/api/v1/vehicle-resolution-cases/{conflict_body['resolution_case_id']}/decision",
         json={
@@ -366,6 +478,24 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     )
     assert blocked_match.status_code == 409
 
+    blocked_merge = client.post(
+        f"/api/v1/vehicle-resolution-cases/{conflict_body['resolution_case_id']}/merge",
+        json={
+            "redirected_vehicle_id": vehicle_b,
+            "canonical_vehicle_id": vehicle_a,
+            "rationale": "The two records were inspected and confirmed to describe the same physical vehicle.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert blocked_merge.status_code == 409, blocked_merge.text
+
+    revoked = client.post(
+        f"/api/v1/selling-authorizations/{exclusive_authorization_id}/revoke",
+        json={"reason": "The principal releases the exclusive mandate before identity reconciliation."},
+        headers=_headers(principal_token),
+    )
+    assert revoked.status_code == 200, revoked.text
+
     merge = client.post(
         f"/api/v1/vehicle-resolution-cases/{conflict_body['resolution_case_id']}/merge",
         json={
@@ -376,6 +506,20 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
         headers=_headers(reviewer_token),
     )
     assert merge.status_code == 200, merge.text
+
+    # After the merge, overlapping non-exclusive mandates remain valid for the
+    # same canonical vehicle. Exclusivity is the conflict condition, not overlap alone.
+    second_nonexclusive_authorization_id = _activate_selling_authorization(
+        client,
+        vehicle_a,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=False,
+    )
+    assert second_nonexclusive_authorization_id != nonexclusive_authorization_id
     assert merge.json()["identity_status"] == "merged"
 
     canonical = client.get(
