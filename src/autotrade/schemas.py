@@ -297,3 +297,68 @@ class VehicleIdentityMergeCreate(APIModel):
 class IdentifierVerification(APIModel):
     evidence_assertion_id: UUID
     notes: str = Field(min_length=12, max_length=2000)
+
+
+class CatalogProviderCreate(APIModel):
+    provider_code: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,63}$")
+    display_name: str = Field(min_length=2, max_length=180)
+    source_url: HttpUrl | None = None
+    adapter_name: str = Field(min_length=2, max_length=120)
+    adapter_version: str = Field(min_length=1, max_length=80)
+    provider_schema_version: str | None = Field(default=None, max_length=80)
+    mapping_version: str = Field(min_length=1, max_length=80)
+    credential_reference: str | None = Field(default=None, max_length=300)
+
+
+class CatalogProviderPolicyDecision(APIModel):
+    decision: Literal["approve", "restrict", "revoke"]
+    license_reference: str | None = Field(default=None, max_length=500)
+    permitted_uses: list[
+        Literal["collect", "store", "normalize", "display", "redistribute", "attribute"]
+    ] = Field(default_factory=list, max_length=6)
+    attribution_required: bool = False
+    attribution_text: str | None = Field(default=None, max_length=1000)
+    license_valid_until: datetime | None = None
+    reason: str = Field(min_length=12, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> "CatalogProviderPolicyDecision":
+        if len(set(self.permitted_uses)) != len(self.permitted_uses):
+            raise ValueError("permitted_uses cannot contain duplicates.")
+        if self.decision == "approve":
+            if not self.license_reference or not self.license_reference.strip():
+                raise ValueError("Approval requires a license or usage-policy reference.")
+            if not {"collect", "store"}.issubset(set(self.permitted_uses)):
+                raise ValueError("Approval requires collect and store permissions.")
+        if self.license_valid_until is not None:
+            if self.license_valid_until.tzinfo is None or self.license_valid_until.utcoffset() is None:
+                raise ValueError("license_valid_until must include a timezone.")
+            if self.license_valid_until <= datetime.now(timezone.utc):
+                raise ValueError("license_valid_until must be in the future.")
+        return self
+
+
+class CatalogImportJobCreate(APIModel):
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    requested_scope: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_idempotency_key(self) -> "CatalogImportJobCreate":
+        if not self.idempotency_key.strip():
+            raise ValueError("idempotency_key cannot be blank.")
+        return self
+
+
+class CatalogImportRecordCreate(APIModel):
+    external_record_id: str = Field(min_length=1, max_length=300)
+    provider_record_version: str | None = Field(default=None, max_length=160)
+    retrieved_at: datetime
+    raw_payload: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_record(self) -> "CatalogImportRecordCreate":
+        if not self.external_record_id.strip():
+            raise ValueError("external_record_id cannot be blank.")
+        if self.retrieved_at.tzinfo is None or self.retrieved_at.utcoffset() is None:
+            raise ValueError("retrieved_at must include a timezone.")
+        return self
