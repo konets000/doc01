@@ -230,3 +230,126 @@ AS $$
            WHERE redirect.canonical_vehicle_id = target_vehicle_id
       ) alias
 $$;
+
+
+INSERT INTO evidence.predicate
+    (predicate_code, display_name, value_type, unit_dimension, unit_required, description)
+VALUES
+    ('vehicle.vin', 'Vehicle identification number', 'text', NULL, FALSE,
+     'Manufacturer-assigned VIN asserted for a physical vehicle'),
+    ('vehicle.chassis_number', 'Chassis number', 'text', NULL, FALSE,
+     'Chassis identifier asserted for a physical vehicle'),
+    ('vehicle.engine_number', 'Engine number', 'text', NULL, FALSE,
+     'Engine identifier asserted for a physical vehicle')
+ON CONFLICT (predicate_code) DO NOTHING;
+
+CREATE TABLE identity.identifier_assignment_status_history (
+    status_history_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    assignment_id UUID NOT NULL
+        REFERENCES identity.vehicle_identifier_assignment(assignment_id),
+    previous_status TEXT NOT NULL,
+    new_status TEXT NOT NULL,
+    changed_by UUID REFERENCES participants.participant(entity_id),
+    evidence_assertion_id UUID REFERENCES evidence.assertion(assertion_id),
+    change_note TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX identifier_assignment_status_history_time_idx
+    ON identity.identifier_assignment_status_history (assignment_id, changed_at DESC);
+
+CREATE FUNCTION identity.require_evidence_for_verified_identifier() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    assertion_subject UUID;
+    assertion_predicate TEXT;
+    assertion_status TEXT;
+    expected_predicate TEXT;
+BEGIN
+    IF OLD.verification_status = 'verified'
+       AND NEW.verification_status NOT IN ('verified', 'disputed', 'superseded') THEN
+        RAISE EXCEPTION 'A verified identifier cannot be silently downgraded or returned to unverified'
+            USING ERRCODE = '55000';
+    END IF;
+
+    IF NEW.verification_status = 'verified'
+       AND OLD.verification_status IS DISTINCT FROM 'verified' THEN
+        IF NEW.verified_by IS NULL OR NEW.verified_at IS NULL OR NEW.evidence_assertion_id IS NULL THEN
+            RAISE EXCEPTION 'A verified identifier requires a reviewer, timestamp and evidence assertion'
+                USING ERRCODE = '23514';
+        END IF;
+
+        SELECT CASE identifier.identifier_type
+                   WHEN 'vin' THEN 'vehicle.vin'
+                   WHEN 'chassis_number' THEN 'vehicle.chassis_number'
+                   WHEN 'registration_plate' THEN 'vehicle.registration_number'
+                   WHEN 'engine_number' THEN 'vehicle.engine_number'
+                   ELSE NULL
+               END
+          INTO expected_predicate
+          FROM identity.vehicle_identifier_assignment assignment
+          JOIN identity.vehicle_identifier identifier USING (identifier_id)
+         WHERE assignment.assignment_id = NEW.assignment_id;
+
+        IF expected_predicate IS NULL THEN
+            RAISE EXCEPTION 'This identifier type does not yet support evidence-backed verification'
+                USING ERRCODE = '23514';
+        END IF;
+
+        SELECT subject_entity_id, predicate_code, epistemic_status
+          INTO assertion_subject, assertion_predicate, assertion_status
+          FROM evidence.assertion
+         WHERE assertion_id = NEW.evidence_assertion_id;
+
+        IF assertion_subject IS NULL
+           OR assertion_predicate IS DISTINCT FROM expected_predicate
+           OR assertion_status IS DISTINCT FROM 'verified'
+           OR identity.resolve_canonical_vehicle_id(assertion_subject)
+                IS DISTINCT FROM identity.resolve_canonical_vehicle_id(NEW.vehicle_id) THEN
+            RAISE EXCEPTION 'Identifier verification evidence must be a verified assertion of the matching identifier type for this vehicle'
+                USING ERRCODE = '23514';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER identifier_verification_requires_evidence
+    BEFORE UPDATE OF verification_status ON identity.vehicle_identifier_assignment
+    FOR EACH ROW EXECUTE FUNCTION identity.require_evidence_for_verified_identifier();
+
+CREATE FUNCTION identity.capture_identifier_assignment_status() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+DECLARE
+    actor_value UUID;
+    reason_value TEXT;
+BEGIN
+    IF OLD.verification_status IS NOT DISTINCT FROM NEW.verification_status THEN
+        RETURN NEW;
+    END IF;
+
+    actor_value := NULLIF(current_setting('doc01.actor_id', TRUE), '')::UUID;
+    reason_value := NULLIF(current_setting('doc01.status_reason', TRUE), '');
+
+    INSERT INTO identity.identifier_assignment_status_history
+        (assignment_id, previous_status, new_status, changed_by,
+         evidence_assertion_id, change_note)
+    VALUES (
+        NEW.assignment_id,
+        OLD.verification_status,
+        NEW.verification_status,
+        COALESCE(actor_value, NEW.verified_by, NEW.assigned_by),
+        NEW.evidence_assertion_id,
+        COALESCE(reason_value, 'Identifier verification status changed')
+    );
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER identifier_assignment_status_history_capture
+    AFTER UPDATE OF verification_status ON identity.vehicle_identifier_assignment
+    FOR EACH ROW EXECUTE FUNCTION identity.capture_identifier_assignment_status();
+
+CREATE TRIGGER identifier_assignment_status_history_immutable
+    BEFORE UPDATE OR DELETE ON identity.identifier_assignment_status_history
+    FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
