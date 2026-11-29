@@ -84,6 +84,30 @@ def create_vehicle(
                 (input_record["input_record_id"],),
             ).fetchone()
 
+            connection.execute(
+                """
+                UPDATE identity.resolution_case
+                   SET case_status = 'resolved_new', closed_at = %s
+                 WHERE resolution_case_id = %s
+                """,
+                (now, resolution_case["resolution_case_id"]),
+            )
+            connection.execute(
+                """
+                INSERT INTO identity.decision
+                    (resolution_case_id, outcome, selected_vehicle_id, decided_by,
+                     rationale, decision_source, decision_metadata)
+                VALUES (%s, 'created_new', %s, %s, %s, 'system', %s)
+                """,
+                (
+                    resolution_case["resolution_case_id"],
+                    vehicle_id,
+                    actor.participant_id,
+                    "The direct vehicle creation endpoint explicitly requested a new provisional identity; no duplicate match was performed.",
+                    Jsonb({"resolution_method": "direct_create", "matching_version": 1}),
+                ),
+            )
+
             if body.specification_id:
                 connection.execute(
                     """
