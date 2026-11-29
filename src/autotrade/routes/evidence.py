@@ -200,8 +200,22 @@ async def upload_assertion_evidence(
         """,
         (assertion_id,),
     ).fetchone()
-    if assertion is None or str(assertion["subject_entity_id"]) != str(vehicle_id):
+    if assertion is None:
         raise HTTPException(status_code=404, detail="Assertion not found for this vehicle.")
+
+    vehicle_identity = connection.execute(
+        "SELECT identity.resolve_canonical_vehicle_id(%s) AS canonical_id",
+        (vehicle_id,),
+    ).fetchone()
+    assertion_identity = connection.execute(
+        "SELECT identity.resolve_canonical_vehicle_id(%s) AS canonical_id",
+        (assertion["subject_entity_id"],),
+    ).fetchone()
+    if vehicle_identity is None or assertion_identity is None:
+        raise HTTPException(status_code=404, detail="Vehicle identity not found.")
+    if vehicle_identity["canonical_id"] != assertion_identity["canonical_id"]:
+        raise HTTPException(status_code=404, detail="Assertion not found for this vehicle.")
+    vehicle_id = vehicle_identity["canonical_id"]
 
     access = resolve_vehicle_passport_access(
         connection,
@@ -259,7 +273,7 @@ async def upload_assertion_evidence(
                     artifact_type,
                     confidentiality,
                     actor.participant_id,
-                    vehicle_id,
+                    assertion["subject_entity_id"],
                     original_filename,
                 ),
             )
