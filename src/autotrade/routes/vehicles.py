@@ -169,8 +169,20 @@ def assign_identifier(
     issuing_authority = normalized_identifier.issuing_authority
     now = datetime.now(timezone.utc)
 
+    lock_key = "|".join(
+        (
+            normalized_identifier.identifier_type,
+            normalized_identifier.issuing_authority,
+            str(normalized_identifier.jurisdiction_id or ""),
+            normalized_identifier.normalized_value,
+        )
+    )
     try:
         with connection.transaction():
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (lock_key,),
+            )
             inserted = connection.execute(
                 """
                 INSERT INTO identity.vehicle_identifier
