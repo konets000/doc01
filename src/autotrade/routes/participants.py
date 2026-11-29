@@ -272,7 +272,7 @@ def accept_membership_invitation(
         invitation = connection.execute(
             """
             SELECT invitation_id, organization_id, invited_person_id, requested_role_codes,
-                   invitation_status, valid_during
+                   invitation_status, valid_during, invited_by
               FROM participants.organization_membership_invitation
              WHERE invitation_id = %s
              FOR UPDATE
@@ -335,7 +335,7 @@ def accept_membership_invitation(
                 person_id=UUID(actor.participant_id),
                 organization_id=invitation["organization_id"],
                 role_codes=invitation["requested_role_codes"],
-                granted_by=invitation["invited_person_id"],
+                granted_by=invitation["invited_by"],
                 valid_from=now,
             )
             record_event(
