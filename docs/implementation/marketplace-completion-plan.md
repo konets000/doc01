@@ -82,14 +82,14 @@ Work may proceed in parallel only after its API and domain contracts are stable.
 Tasks:
 - Keep `main` deployable; use short-lived branches and pull requests.
 - Require CI for lint, formatting/type checks as adopted, PostgreSQL migrations, tests and security checks.
-- Add migration-from-empty and previous-version upgrade tests.
+- Add migration-from-empty and previous-version upgrade tests. PR #42 implements the first real upgrade path (0020→0021), checksum immutability and idempotent reruns; broaden this coverage across later release baselines.
 - Document API versioning, error format, pagination, idempotency and audit metadata conventions.
 - Add architecture decision records before changing aggregate boundaries or introducing infrastructure.
 - Split the current large integration scenario into domain-focused tests without losing the existing end-to-end smoke test.
 
 Acceptance:
 - A clean clone can start the service and apply all migrations using documented commands.
-- Every new migration is immutable after application and can upgrade a database from the preceding released schema.
+- Every new migration is immutable after application and can upgrade a database from the preceding released schema. The current suite tests 0020→0021; extend it whenever a new release baseline is established.
 - A failed check blocks merge; CI results and test artifacts are visible.
 - OpenAPI and client contracts are generated and reviewed from the actual API implementation.
 
