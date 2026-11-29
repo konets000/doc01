@@ -1,7 +1,7 @@
 # DOC01 roadmap
 
 **Current baseline:** `main` at `79a9b0f6ea2fafc3f14be71ed931c69acf042484` (29 November 2026).  
-**Latest main CI:** [run #57 — passed](https://github.com/konets000/doc01/actions/runs/46320735773).
+**Latest main CI:** [run #62 — passed](https://github.com/konets000/doc01/actions/runs/46321141059).
 
 The current implementation assessment is [the main-branch audit](audits/2026-11-current-main-audit.md). The original [foundation audit](audits/2026-11-foundation-audit.md) is historical and predates the merged participant, privacy, evidence and identity work. The [domain map](architecture/marketplace-domain-map.md) defines ownership boundaries; the [completion plan](implementation/marketplace-completion-plan.md) defines dependencies and release gates; the [GitHub backlog](implementation/github-backlog.md) maps work packages to issues.
 
