@@ -249,11 +249,12 @@ def verify_assertion(
             connection.execute(
                 """
                 INSERT INTO evidence.verification_evidence
-                    (verification_id, artifact_id, artifact_version_number, relationship_type)
-                VALUES (%s, %s, %s, %s)
+                    (verification_id, assertion_id, artifact_id, artifact_version_number, relationship_type)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 (
                     verification["verification_id"],
+                    assertion_id,
                     evidence_row["artifact_id"],
                     evidence_row["artifact_version_number"],
                     evidence_row["relationship_type"],
