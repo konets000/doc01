@@ -626,8 +626,8 @@ def test_vehicle_merge_and_mandate_activation_are_serialized(api_client):
     principal_id, principal_token = _actor(f"Concurrent merge principal {uuid4()}")
     _, reviewer_token = _actor(f"Concurrent merge reviewer {uuid4()}", ["platform:verify"])
 
-    vin = "1HGCM82633A004352"
-    chassis = "CHASSIS2026B001"
+    vin = f"1HGCM82633A{uuid4().hex[:6].upper()}"
+    chassis = f"CHASSIS{uuid4().hex[:8].upper()}"
     first = _intake(
         client,
         seller_token,
