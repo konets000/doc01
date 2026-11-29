@@ -1,6 +1,4 @@
 from datetime import datetime, timezone
-import hashlib
-import json
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -542,7 +540,6 @@ def register_catalog_provider(
         "provider_id": str(provider_id),
         "source_id": str(source_id),
         "provider_code": body.provider_code,
-        "provider_status": "registered",
     }
 
 
@@ -558,7 +555,6 @@ def list_catalog_providers(
         """
         SELECT provider.provider_id,
                provider.provider_code,
-               provider.provider_status,
                source.display_name,
                source.source_type,
                source.source_url,
@@ -752,14 +748,6 @@ def create_provider_mapping_version(
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     mapping_version_id = uuid4()
-    canonical_mapping = json.dumps(
-        body.mapping_definition,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    mapping_sha256 = hashlib.sha256(canonical_mapping).hexdigest()
     try:
         with connection.transaction():
             provider = connection.execute(
@@ -774,8 +762,9 @@ def create_provider_mapping_version(
                 INSERT INTO catalog.provider_mapping_version
                     (mapping_version_id, provider_id, adapter_name, adapter_version,
                      provider_schema_version, mapping_version, mapping_definition,
-                     mapping_sha256, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING mapping_sha256
                 """,
                 (
                     mapping_version_id,
@@ -785,10 +774,10 @@ def create_provider_mapping_version(
                     body.provider_schema_version,
                     body.mapping_version.strip(),
                     Jsonb(body.mapping_definition),
-                    mapping_sha256,
                     actor.participant_id,
                 ),
-            )
+            ).fetchone()
+            mapping_sha256 = mapping_sha256_row["mapping_sha256"]
             record_event(
                 connection,
                 event_type="catalog.provider_mapping_version.created",
@@ -827,7 +816,6 @@ def get_provider_governance(
         """
         SELECT provider.provider_id,
                provider.provider_code,
-               provider.provider_status,
                source.display_name,
                source.source_type,
                source.source_url,
