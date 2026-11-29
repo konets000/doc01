@@ -12,7 +12,7 @@ from autotrade.config import get_settings
 from autotrade.migrate import apply_migrations
 
 PREVIOUS_SCHEMA_VERSION = "0020_merge_mandate_exclusivity.sql"
-CURRENT_SCHEMA_VERSION = "0021_stabilize_canonical_identity_mandate_locks.sql"
+CURRENT_SCHEMA_VERSION = "0022_one_nonclosed_inventory_position_per_authorization.sql"
 
 
 @pytest.fixture
@@ -59,7 +59,10 @@ def test_upgrade_from_previous_schema_is_idempotent_and_preserves_checksums(
     assert previous_count == 20
 
     upgraded = apply_migrations(migration_database_url)
-    assert upgraded == [CURRENT_SCHEMA_VERSION]
+    assert upgraded == [
+        "0021_stabilize_canonical_identity_mandate_locks.sql",
+        CURRENT_SCHEMA_VERSION,
+    ]
     assert apply_migrations(migration_database_url) == []
 
     with psycopg.connect(migration_database_url) as connection:
@@ -80,11 +83,21 @@ def test_upgrade_from_previous_schema_is_idempotent_and_preserves_checksums(
             )
             """
         ).fetchone()[0]
+        position_index = connection.execute(
+            """
+            SELECT indexdef
+              FROM pg_indexes
+             WHERE schemaname = 'inventory'
+               AND indexname = 'inventory_one_nonclosed_position_per_authorization_idx'
+            """
+        ).fetchone()[0]
 
-    assert len(versions) == 21
+    assert len(versions) == 22
     assert versions[-1][0] == CURRENT_SCHEMA_VERSION
     assert "pg_advisory_xact_lock(0, 20070)" in redirect_function
     assert "pg_advisory_xact_lock_shared(0, 20070)" in activation_function
+    assert "CREATE UNIQUE INDEX" in position_index
+    assert all(state in position_index for state in ("open", "suspended", "disputed"))
 
     with psycopg.connect(migration_database_url) as connection:
         connection.execute(

@@ -92,6 +92,16 @@ def create_inventory_position(
                     "position_type": body.position_type,
                 },
             )
+    except UniqueViolation as exc:
+        if exc.diag.constraint_name != "inventory_one_nonclosed_position_per_authorization_idx":
+            raise
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This selling authorization already has a non-closed inventory position. "
+                "Close the existing position before opening another."
+            ),
+        ) from exc
     except ForeignKeyViolation as exc:
         raise HTTPException(
             status_code=404,

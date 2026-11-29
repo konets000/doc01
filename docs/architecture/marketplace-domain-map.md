@@ -157,7 +157,7 @@ Payment, physical handover and legal ownership transfer are separate outcomes. A
 5. **Independent relationships:** legal ownership, registration, possession, selling authority, inventory and publication are not interchangeable.
 6. **Mandate consent:** an agent cannot establish their own authority merely by creating a request with another participant as principal. Principal authorization and reviewer independence must be demonstrated.
 7. **Current access:** a historic relationship does not grant current access. Authorization checks evaluate active status, valid time, revocation, scope and confidentiality.
-8. **Inventory control:** a position requires active authority for the same vehicle and participant. Authority revocation/expiry must suspend downstream advertising and prevent new reservations.
+8. **Inventory control:** a position requires active authority for the same vehicle and participant. Authority revocation/expiry must suspend downstream advertising and prevent new reservations. Each selling authorization may control at most one non-closed position: open, suspended and disputed occupy its slot; terminal closure releases it. Offers, offer versions and channel publications attach to that position.
 9. **Availability:** reservation and sale transitions are concurrency-safe and time-bounded. Two buyers cannot hold the same exclusive inventory simultaneously.
 10. **Commercial versioning:** accepted offer terms are immutable. Changes create a new version; a listing references the version it publishes.
 11. **Price semantics:** values retain currency, precision, source, observed time and type. Asking prices, offers, accepted prices and realized transaction prices are distinct.
