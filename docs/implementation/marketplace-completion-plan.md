@@ -1,7 +1,7 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Current baseline:** `main` at `b63312b6219d15cf0469757aa9c1c247324e25cf`  
+**Current baseline:** `main` at `a38266f9f33b1dec355553dbc2c6a497fa054774`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
@@ -14,13 +14,14 @@ This plan turns the current foundation into an operational marketplace. It delib
 - **WP-03 initial slice merged:** assertion-bound PDF/image uploads, SHA-256 and immutable version metadata, private quarantine/local storage, ClamAV scanning, restricted downloads and clean-evidence-required verification.
 - **WP-04 initial slice merged in PR #23:** canonical identifier normalization, deterministic/explainable candidate matching, reviewer decisions, evidence-backed identifier verification, immutable verified-assignment provenance and one-hop canonical redirects.
 - **WP-05 initial slices merged in PRs #25–27:** catalog writes restricted to stewards, core hierarchy/attribute read APIs added, and ADR-0006 established the staged provider-ingestion/reconciliation contract.
+- **WP-06 initial lifecycle slice merged in PR #29:** migration 0017 adds append-only position/availability histories, explicit state-transition APIs, mandate revocation with same-transaction suspension of affected positions, and live advertising-eligibility checks.
 
 These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations. WP-04 still needs manufacturer/registry adapters, jurisdiction-specific identifier rules, match-score calibration, dual review for high-risk merges and canonical-ID integration across future commercial domains.
 
 
 ## Current execution state — baseline 29 November 2026
 
-The current main branch includes the initial implementation slices from WP-01 through WP-05. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27 should not be repeated. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
+The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27 and #29 should not be repeated. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
 
 | Package | Delivered in main | Remaining emphasis |
 |---|---|---|
@@ -30,7 +31,7 @@ The current main branch includes the initial implementation slices from WP-01 th
 | WP-03 | PR #22: quarantine-first assertion-bound upload, integrity, ClamAV scanning and evidence-backed verification | Production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
 | WP-04 | PR #23: identifier intake, explainable conservative matching, reviewer decisions, evidence-backed verification and canonical redirects | Provider/jurisdiction rules, empirical calibration, dual review and canonical-ID adoption by future domains |
 | WP-05 | PR #25: catalog-admin-only writes; PR #26: catalog hierarchy/attribute read APIs; PR #27: ADR-0006 ingestion/reconciliation contract | Provider configuration and source-policy review, staged imports, versioned mappings, replay, reconciliation cases, field provenance and controlled publication |
-| WP-06 | Inventory position creation/listing and initial authority guard | Full lifecycle, availability transitions, revocation effects and concurrency |
+| WP-06 | PR #29: audited position/availability transitions, immutable histories, principal mandate revocation and same-transaction inventory suspension, live eligibility checks | Vehicle-wide exclusivity, costs/corrections, reconciliation, transaction-owned reserved/sold transitions and expanded concurrency tests |
 | WP-07 | Append-only event records and local runtime | Transactional outbox, workers, operations, monitoring and recovery |
 | WP-08–13 | Not yet implemented | Commercial supply through completed transaction |
 | WP-14–16 | Not yet implemented | Market intelligence, technical knowledge and international expansion |
@@ -39,7 +40,7 @@ The current main branch includes the initial implementation slices from WP-01 th
 
 1. **WP-00:** establish migration-upgrade coverage, API conventions and focused authorization/concurrency tests. Keep this bounded; do not turn it into a tooling project.
 2. **WP-05:** implement the staged provider import/reconciliation workflow specified by ADR-0006. Canonical write authorization and the initial read surface are already merged; select the first source only after checking coverage, licensing and permitted use.
-3. **WP-06:** implement inventory state transitions and availability. Future commercial eligibility must synchronously reject expired/revoked authority; asynchronous events may reconcile downstream projections but must not be the only protection.
+3. **WP-06:** finish vehicle-wide exclusivity, inventory cost history, reconciliation and concurrency coverage. The initial position/availability state machine and mandate-revocation propagation are already merged; commercial eligibility checks current authority synchronously.
 4. **WP-07:** implement durable outbox/worker semantics and production operational controls before public traffic or external side effects.
 5. **WP-08:** implement offers, immutable offer versions and listing publication.
 6. **WP-09/WP-10:** build the seller/buyer/admin application and discovery. UI prototypes may begin while backend contracts stabilize, but buyer search must use actual publication and eligibility state.

@@ -95,7 +95,7 @@ The database keeps these statuses separate:
 
 A single verified flag on a vehicle is forbidden. Verification is about a specific assertion or process with a defined scope, method, actor and time.
 
-Inventory creation is rejected unless the participant has an active authorization for that exact physical vehicle and the authorization grants advertise permission. The database trigger enforces this, not only the HTTP handler.
+Inventory creation and reopening are rejected unless the participant has a current active authorization for that exact physical vehicle and the authorization grants advertise permission. The database enforces this boundary, not only the HTTP handler. Position transitions are explicit and audited; closing or suspending a position updates its current availability state. Revoking/rejecting/explicitly expiring a mandate suspends its affected open positions in the same database transaction. Every inventory read computes advertising eligibility against the current position, availability and mandate state/validity, so expiry blocks eligibility even before a reconciliation process updates stored display state. Reservation and sold outcomes remain owned by the future transaction domain.
 
 ## Security boundary
 
