@@ -1,10 +1,13 @@
 from datetime import datetime, timezone
+import hashlib
+import json
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
-from psycopg.errors import ForeignKeyViolation, UniqueViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
+from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
 from autotrade.auth import Actor, require_role
@@ -12,8 +15,12 @@ from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.schemas import (
     BrandCreate,
+    CatalogProviderCreate,
     GenerationCreate,
     ManufacturerCreate,
+    ProviderMappingVersionCreate,
+    ProviderUsagePolicyCreate,
+    ProviderUsagePolicyDecision,
     SpecificationCreate,
     VehicleConceptCreate,
 )
@@ -477,3 +484,423 @@ def list_specification_attributes(
         """,
         (specification_id, limit),
     ).fetchall()
+
+
+@router.post("/providers", status_code=status.HTTP_201_CREATED)
+def register_catalog_provider(
+    body: CatalogProviderCreate,
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    provider_id = uuid4()
+    source_id = uuid4()
+    try:
+        with connection.transaction():
+            connection.execute(
+                "INSERT INTO core.entity (entity_id, entity_type_code) VALUES (%s, 'source')",
+                (provider_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO evidence.source
+                    (source_id, source_type, display_name, source_entity_id, source_url)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    source_id,
+                    body.source_type,
+                    body.display_name.strip(),
+                    provider_id,
+                    str(body.source_url) if body.source_url else None,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO catalog.provider
+                    (provider_id, source_id, provider_code, created_by)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (provider_id, source_id, body.provider_code, actor.participant_id),
+            )
+            record_event(
+                connection,
+                event_type="catalog.provider.registered",
+                aggregate_type="catalog_provider",
+                aggregate_id=provider_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "provider_code": body.provider_code,
+                    "source_type": body.source_type,
+                },
+            )
+    except UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="A catalog provider with this code is already registered.",
+        ) from exc
+    return {
+        "provider_id": str(provider_id),
+        "source_id": str(source_id),
+        "provider_code": body.provider_code,
+        "provider_status": "registered",
+    }
+
+
+@router.get("/providers")
+def list_catalog_providers(
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+    limit: int = 50,
+) -> list[dict]:
+    del actor
+    limit = max(1, min(limit, 100))
+    return connection.execute(
+        """
+        SELECT provider.provider_id,
+               provider.provider_code,
+               provider.provider_status,
+               source.display_name,
+               source.source_type,
+               source.source_url,
+               provider.created_at
+          FROM catalog.provider provider
+          JOIN evidence.source source ON source.source_id = provider.source_id
+         ORDER BY provider.provider_code
+         LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+
+
+@router.post(
+    "/providers/{provider_id}/usage-policies",
+    status_code=status.HTTP_201_CREATED,
+)
+def create_provider_usage_policy(
+    provider_id: UUID,
+    body: ProviderUsagePolicyCreate,
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    policy_version_id = uuid4()
+    try:
+        with connection.transaction():
+            provider = connection.execute(
+                """
+                SELECT provider_id
+                  FROM catalog.provider
+                 WHERE provider_id = %s
+                 FOR UPDATE
+                """,
+                (provider_id,),
+            ).fetchone()
+            if provider is None:
+                raise HTTPException(status_code=404, detail="Catalog provider not found.")
+
+            version = connection.execute(
+                """
+                SELECT COALESCE(max(policy_version), 0) + 1 AS next_version
+                  FROM catalog.provider_usage_policy_version
+                 WHERE provider_id = %s
+                """,
+                (provider_id,),
+            ).fetchone()["next_version"]
+
+            connection.execute(
+                """
+                INSERT INTO catalog.provider_usage_policy_version
+                    (policy_version_id, provider_id, policy_version,
+                     license_name, license_url, terms_url, terms_sha256,
+                     collection_allowed, storage_allowed, normalization_allowed,
+                     display_allowed, redistribution_allowed, attribution_required,
+                     attribution_text, retention_days, effective_during, created_by)
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    tstzrange(%s, %s, '[)'), %s
+                )
+                """,
+                (
+                    policy_version_id,
+                    provider_id,
+                    version,
+                    body.license_name.strip(),
+                    str(body.license_url) if body.license_url else None,
+                    str(body.terms_url),
+                    body.terms_sha256,
+                    body.collection_allowed,
+                    body.storage_allowed,
+                    body.normalization_allowed,
+                    body.display_allowed,
+                    body.redistribution_allowed,
+                    body.attribution_required,
+                    body.attribution_text.strip() if body.attribution_text else None,
+                    body.retention_days,
+                    body.effective_from,
+                    body.effective_until,
+                    actor.participant_id,
+                ),
+            )
+            connection.executemany(
+                """
+                INSERT INTO catalog.provider_usage_policy_jurisdiction
+                    (policy_version_id, jurisdiction_id)
+                VALUES (%s, %s)
+                """,
+                [(policy_version_id, jurisdiction_id) for jurisdiction_id in body.jurisdiction_ids],
+            )
+            record_event(
+                connection,
+                event_type="catalog.provider_usage_policy.created",
+                aggregate_type="catalog_provider",
+                aggregate_id=provider_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "policy_version_id": str(policy_version_id),
+                    "policy_version": version,
+                    "terms_sha256": body.terms_sha256,
+                    "jurisdiction_count": len(body.jurisdiction_ids),
+                },
+            )
+    except ForeignKeyViolation as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="The provider or one of the policy jurisdictions does not exist.",
+        ) from exc
+    return {
+        "policy_version_id": str(policy_version_id),
+        "provider_id": str(provider_id),
+        "policy_version": version,
+        "review_status": "pending",
+    }
+
+
+@router.post(
+    "/provider-usage-policies/{policy_version_id}/decisions",
+    status_code=status.HTTP_201_CREATED,
+)
+def decide_provider_usage_policy(
+    policy_version_id: UUID,
+    body: ProviderUsagePolicyDecision,
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    decision_id = uuid4()
+    try:
+        with connection.transaction():
+            policy = connection.execute(
+                """
+                SELECT provider_id
+                  FROM catalog.provider_usage_policy_version
+                 WHERE policy_version_id = %s
+                """,
+                (policy_version_id,),
+            ).fetchone()
+            if policy is None:
+                raise HTTPException(status_code=404, detail="Provider usage policy not found.")
+
+            connection.execute(
+                """
+                INSERT INTO catalog.provider_usage_policy_decision
+                    (policy_decision_id, policy_version_id, decision_code,
+                     decided_by, rationale)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (
+                    decision_id,
+                    policy_version_id,
+                    body.decision,
+                    actor.participant_id,
+                    body.rationale.strip(),
+                ),
+            )
+            record_event(
+                connection,
+                event_type=f"catalog.provider_usage_policy.{body.decision}",
+                aggregate_type="catalog_provider",
+                aggregate_id=policy["provider_id"],
+                actor_id=actor.participant_id,
+                payload={
+                    "policy_version_id": str(policy_version_id),
+                    "policy_decision_id": str(decision_id),
+                    "decision": body.decision,
+                },
+            )
+    except CheckViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The usage-policy decision violates the review rules. "
+                "A different catalog administrator must decide; only a pending policy "
+                "may be approved/rejected, and only an approved policy may be revoked."
+            ),
+        ) from exc
+    return {
+        "policy_decision_id": str(decision_id),
+        "policy_version_id": str(policy_version_id),
+        "decision": body.decision,
+    }
+
+
+@router.post(
+    "/providers/{provider_id}/mapping-versions",
+    status_code=status.HTTP_201_CREATED,
+)
+def create_provider_mapping_version(
+    provider_id: UUID,
+    body: ProviderMappingVersionCreate,
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    mapping_version_id = uuid4()
+    canonical_mapping = json.dumps(
+        body.mapping_definition,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    mapping_sha256 = hashlib.sha256(canonical_mapping).hexdigest()
+    try:
+        with connection.transaction():
+            provider = connection.execute(
+                "SELECT provider_id FROM catalog.provider WHERE provider_id = %s",
+                (provider_id,),
+            ).fetchone()
+            if provider is None:
+                raise HTTPException(status_code=404, detail="Catalog provider not found.")
+
+            connection.execute(
+                """
+                INSERT INTO catalog.provider_mapping_version
+                    (mapping_version_id, provider_id, adapter_name, adapter_version,
+                     provider_schema_version, mapping_version, mapping_definition,
+                     mapping_sha256, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    mapping_version_id,
+                    provider_id,
+                    body.adapter_name.strip(),
+                    body.adapter_version.strip(),
+                    body.provider_schema_version,
+                    body.mapping_version.strip(),
+                    Jsonb(body.mapping_definition),
+                    mapping_sha256,
+                    actor.participant_id,
+                ),
+            )
+            record_event(
+                connection,
+                event_type="catalog.provider_mapping_version.created",
+                aggregate_type="catalog_provider",
+                aggregate_id=provider_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "mapping_version_id": str(mapping_version_id),
+                    "adapter_name": body.adapter_name,
+                    "adapter_version": body.adapter_version,
+                    "mapping_version": body.mapping_version,
+                    "mapping_sha256": mapping_sha256,
+                },
+            )
+    except UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="This adapter and mapping version is already registered for the provider.",
+        ) from exc
+    return {
+        "mapping_version_id": str(mapping_version_id),
+        "provider_id": str(provider_id),
+        "mapping_version": body.mapping_version,
+        "mapping_sha256": mapping_sha256,
+    }
+
+
+@router.get("/providers/{provider_id}/governance")
+def get_provider_governance(
+    provider_id: UUID,
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    del actor
+    provider = connection.execute(
+        """
+        SELECT provider.provider_id,
+               provider.provider_code,
+               provider.provider_status,
+               source.display_name,
+               source.source_type,
+               source.source_url,
+               provider.created_at
+          FROM catalog.provider provider
+          JOIN evidence.source source ON source.source_id = provider.source_id
+         WHERE provider.provider_id = %s
+        """,
+        (provider_id,),
+    ).fetchone()
+    if provider is None:
+        raise HTTPException(status_code=404, detail="Catalog provider not found.")
+
+    policies = connection.execute(
+        """
+        SELECT policy.policy_version_id,
+               policy.policy_version,
+               policy.license_name,
+               policy.license_url,
+               policy.terms_url,
+               policy.terms_sha256,
+               policy.collection_allowed,
+               policy.storage_allowed,
+               policy.normalization_allowed,
+               policy.display_allowed,
+               policy.redistribution_allowed,
+               policy.attribution_required,
+               policy.attribution_text,
+               policy.retention_days,
+               policy.effective_during::text AS effective_during,
+               decision.decision_code AS latest_decision,
+               decision.decided_by AS latest_decided_by,
+               decision.decided_at AS latest_decided_at,
+               ARRAY(
+                   SELECT scope.jurisdiction_id
+                     FROM catalog.provider_usage_policy_jurisdiction scope
+                    WHERE scope.policy_version_id = policy.policy_version_id
+                    ORDER BY scope.jurisdiction_id
+               ) AS jurisdiction_ids
+          FROM catalog.provider_usage_policy_version policy
+          LEFT JOIN LATERAL (
+              SELECT decision_code, decided_by, decided_at
+                FROM catalog.provider_usage_policy_decision
+               WHERE policy_version_id = policy.policy_version_id
+               ORDER BY decided_at DESC, policy_decision_id DESC
+               LIMIT 1
+          ) decision ON TRUE
+         WHERE policy.provider_id = %s
+         ORDER BY policy.policy_version DESC
+        """,
+        (provider_id,),
+    ).fetchall()
+
+    mappings = connection.execute(
+        """
+        SELECT mapping_version_id,
+               adapter_name,
+               adapter_version,
+               provider_schema_version,
+               mapping_version,
+               mapping_definition,
+               mapping_sha256,
+               created_by,
+               created_at
+          FROM catalog.provider_mapping_version
+         WHERE provider_id = %s
+         ORDER BY adapter_name, created_at DESC
+        """,
+        (provider_id,),
+    ).fetchall()
+    return {
+        "provider": provider,
+        "usage_policy_versions": policies,
+        "mapping_versions": mappings,
+        "ingestion_enabled": False,
+    }
