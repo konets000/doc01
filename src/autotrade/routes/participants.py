@@ -3,6 +3,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from psycopg import Connection
 from psycopg.errors import CheckViolation, ExclusionViolation, ForeignKeyViolation, UniqueViolation
 
@@ -359,7 +360,7 @@ def accept_membership_invitation(
             }
 
     if expired:
-        raise HTTPException(status_code=410, detail="This membership invitation has expired.")
+        return JSONResponse(status_code=410, content={"detail": "This membership invitation has expired."})
     assert result is not None
     return result
 
