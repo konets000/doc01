@@ -353,3 +353,47 @@ CREATE TRIGGER identifier_assignment_status_history_capture
 CREATE TRIGGER identifier_assignment_status_history_immutable
     BEFORE UPDATE OR DELETE ON identity.identifier_assignment_status_history
     FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
+
+
+CREATE FUNCTION identity.prevent_identifier_assignment_rewrite() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(
+        NEW.identifier_id,
+        NEW.vehicle_id,
+        NEW.valid_during,
+        NEW.recorded_during,
+        NEW.assigned_by,
+        NEW.created_at
+    ) IS DISTINCT FROM ROW(
+        OLD.identifier_id,
+        OLD.vehicle_id,
+        OLD.valid_during,
+        OLD.recorded_during,
+        OLD.assigned_by,
+        OLD.created_at
+    ) THEN
+        RAISE EXCEPTION 'Identifier assignment identity, scope and provenance are immutable'
+            USING ERRCODE = '55000';
+    END IF;
+
+    IF OLD.verification_status = 'verified' THEN
+        IF NEW.verification_status NOT IN ('verified', 'disputed', 'superseded') THEN
+            RAISE EXCEPTION 'A verified identifier can only remain verified, be disputed or be superseded'
+                USING ERRCODE = '55000';
+        END IF;
+
+        IF ROW(NEW.verified_by, NEW.verified_at, NEW.evidence_assertion_id)
+           IS DISTINCT FROM ROW(OLD.verified_by, OLD.verified_at, OLD.evidence_assertion_id) THEN
+            RAISE EXCEPTION 'Verified identifier evidence and reviewer provenance are immutable'
+                USING ERRCODE = '55000';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER identifier_assignment_provenance_immutable
+    BEFORE UPDATE ON identity.vehicle_identifier_assignment
+    FOR EACH ROW EXECUTE FUNCTION identity.prevent_identifier_assignment_rewrite();
