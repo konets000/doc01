@@ -126,27 +126,27 @@ def list_my_inventory_positions(
                availability.valid_during::text AS availability_period,
                (
                    position.position_status = 'open'
-                   AND authorization.authorization_status = 'active'
-                   AND authorization.valid_during @> clock_timestamp()
-                   AND authorization.permissions @> ARRAY['advertise']::TEXT[]
+                   AND authz.authorization_status = 'active'
+                   AND authz.valid_during @> clock_timestamp()
+                   AND authz.permissions @> ARRAY['advertise']::TEXT[]
                    AND availability.availability_status = 'available'
                ) AS advertising_eligible,
                CASE
                    WHEN position.position_status <> 'open'
                        THEN 'position_' || position.position_status
-                   WHEN authorization.authorization_status IS DISTINCT FROM 'active'
-                       THEN 'authorization_' || COALESCE(authorization.authorization_status, 'missing')
-                   WHEN NOT (authorization.valid_during @> clock_timestamp())
+                   WHEN authz.authorization_status IS DISTINCT FROM 'active'
+                       THEN 'authorization_' || COALESCE(authz.authorization_status, 'missing')
+                   WHEN NOT (authz.valid_during @> clock_timestamp())
                        THEN 'authorization_not_current'
-                   WHEN NOT (authorization.permissions @> ARRAY['advertise']::TEXT[])
+                   WHEN NOT (authz.permissions @> ARRAY['advertise']::TEXT[])
                        THEN 'advertise_permission_missing'
                    WHEN availability.availability_status IS DISTINCT FROM 'available'
                        THEN COALESCE(availability.availability_status, 'availability_missing')
                    ELSE NULL
                END AS advertising_ineligibility_reason
           FROM inventory.inventory_position position
-          JOIN ownership.selling_authorization authorization
-            ON authorization.authorization_id = position.authorization_id
+          JOIN ownership.selling_authorization authz
+            ON authz.authorization_id = position.authorization_id
           LEFT JOIN LATERAL (
               SELECT availability_status, valid_during
                 FROM inventory.availability_period
@@ -182,11 +182,11 @@ def transition_inventory_position(
             """
             SELECT position.entity_id, position.vehicle_id, position.participant_id,
                    position.authorization_id, position.position_status,
-                   authorization.authorization_status, authorization.valid_during,
-                   authorization.permissions
+                   authz.authorization_status, authz.valid_during,
+                   authz.permissions
               FROM inventory.inventory_position position
-              JOIN ownership.selling_authorization authorization
-                ON authorization.authorization_id = position.authorization_id
+              JOIN ownership.selling_authorization authz
+                ON authz.authorization_id = position.authorization_id
              WHERE position.entity_id = %s
              FOR UPDATE OF position
             """,
