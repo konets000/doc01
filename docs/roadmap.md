@@ -5,6 +5,7 @@ This file is the short roadmap index. The authoritative dependency graph, work p
 - [Foundation implementation audit](audits/2026-11-foundation-audit.md)
 - [Marketplace domain map](architecture/marketplace-domain-map.md)
 - [Marketplace completion plan](implementation/marketplace-completion-plan.md)
+- [GitHub work-package backlog](implementation/github-backlog.md)
 
 ## Current milestone — foundation exists; foundation hardening remains
 
