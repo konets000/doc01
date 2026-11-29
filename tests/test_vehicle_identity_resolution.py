@@ -403,7 +403,7 @@ def test_unverified_identifier_match_requires_platform_review(api_client):
 
 def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api_client):
     client = api_client
-    _, submitter_token = _actor(f"Conflict intake submitter {uuid4()}")
+    submitter_id, submitter_token = _actor(f"Conflict intake submitter {uuid4()}")
     _, reviewer_token = _actor(f"Conflict reviewer {uuid4()}", ["platform:verify"])
 
     first = _intake(
@@ -472,7 +472,9 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     )
     assert blocked_match.status_code == 409
 
-    seller_id, seller_token = _actor(f"Merge mandate seller {uuid4()}")
+    # The intake submitter already has the vehicle relationship needed to create the claims.
+    seller_id = submitter_id
+    seller_token = submitter_token
     principal_id, principal_token = _actor(f"Merge mandate principal {uuid4()}")
     exclusive_authorization_id = _create_selling_authorization(
         client,
