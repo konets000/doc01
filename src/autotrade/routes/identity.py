@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -6,6 +7,7 @@ from psycopg import Connection
 
 from autotrade.auth import Actor, get_current_actor, require_role
 from autotrade.db import get_connection
+from autotrade.events import record_event
 from autotrade.identity_resolution import (
     create_vehicle_resolution_case,
     normalize_identifier,
@@ -205,8 +207,6 @@ def verify_vehicle_identifier(
     actor: Annotated[Actor, Depends(require_role("platform:verify"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
-    from datetime import datetime, timezone
-
     now = datetime.now(timezone.utc)
     expected_predicates = {
         "vin": "vehicle.vin",
