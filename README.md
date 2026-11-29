@@ -6,11 +6,11 @@ The initial implementation is a modular monolith backed by PostgreSQL. Domain bo
 
 ## Current implementation status
 
-The main branch contains the foundation API, 21 ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. Canonical catalog writes are steward-restricted, and read APIs expose the catalog hierarchy and attributes. Inventory supports audited position/availability transitions, mandate revocation and suspension, live advertising eligibility, append-only seller cost corrections, and database-enforced exclusive mandate conflicts keyed by canonical vehicle identity, including the shared/exclusive identity-mapping gate that serializes activation against identity changes (PRs #29, #31, #34, #36 and #39). Provider ingestion and catalog reconciliation are designed but not yet implemented.
+The main branch contains the foundation API, 22 ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. Canonical catalog writes are steward-restricted, and read APIs expose the catalog hierarchy and attributes. Inventory supports audited position/availability transitions, mandate revocation and suspension, live advertising eligibility, append-only seller cost corrections, and database-enforced exclusive mandate conflicts keyed by canonical vehicle identity, including the shared/exclusive identity-mapping gate that serializes activation against identity changes (PRs #29, #31, #34, #36 and #39), and at most one non-closed inventory position per selling authorization (PR #45). Provider ingestion and catalog reconciliation are designed but not yet implemented.
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-PR #39's pull-request CI ([#79](https://github.com/konets000/doc01/actions/runs/46322717650)) and post-merge main CI ([#80](https://github.com/konets000/doc01/actions/runs/46322814668)) passed lint, all 21 migrations and PostgreSQL integration tests. PR #42 added an isolated PostgreSQL upgrade test from migration 0020 to 0021, idempotent rerun checks and immutable-checksum verification; its CI ([#84](https://github.com/konets000/doc01/actions/runs/46323138322)) and post-merge main CI ([#85](https://github.com/konets000/doc01/actions/runs/46323212007)) passed. The workflow still does not establish production readiness.
+PR #45 added the single-live-position-per-mandate invariant and extended the isolated PostgreSQL upgrade test from migration 0020 through 0022. PR #45's CI ([#91](https://github.com/konets000/doc01/actions/runs/46323947085)) and post-merge main CI ([#92](https://github.com/konets000/doc01/actions/runs/46324048149)) passed lint, all 22 migrations and PostgreSQL integration tests. The workflow still does not establish production readiness.
 
 Read the current assessment and execution baseline:
 - [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
@@ -21,6 +21,7 @@ Read the current assessment and execution baseline:
 - [Historical design traceability](docs/source-traceability.md)
 - [Catalog ingestion and reconciliation decision](docs/architecture/decisions/ADR-0006-catalog-ingestion-and-reconciliation.md)
 - [Canonical vehicle mandate exclusivity decision](docs/architecture/decisions/ADR-0007-exclusive-selling-mandate-concurrency.md)
+- [One non-closed inventory position per mandate decision](docs/architecture/decisions/ADR-0008-one-inventory-position-per-mandate.md)
 - [Original design transcript](docs/archive/model01-source.txt)
 
 ## Architectural principles
