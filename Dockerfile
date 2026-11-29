@@ -11,7 +11,13 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY database ./database
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . \
+    && groupadd --system --gid 10001 doc01 \
+    && useradd --system --uid 10001 --gid doc01 --home-dir /app --no-create-home doc01 \
+    && mkdir -p /var/lib/doc01/evidence \
+    && chown -R doc01:doc01 /app /var/lib/doc01/evidence
+
+USER doc01
 
 EXPOSE 8000
 

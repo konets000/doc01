@@ -6,9 +6,9 @@ The initial implementation is a modular monolith backed by PostgreSQL. Domain bo
 
 ## Current implementation status
 
-The current `main` branch contains a working foundation API, nine ordered PostgreSQL migrations, local development authentication, Docker Compose setup and PostgreSQL integration tests. It supports initial catalog records, vehicle intake, identifier claims, provenance-backed assertions, manual assertion review, selling-authorization review and inventory intake.
+The implementation branch contains the foundation API, fifteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and PostgreSQL integration tests. It supports initial catalog records, vehicle intake, identifiers, source-attributed assertions, evidence-backed verification, selling-authority consent and inventory intake.
 
-**This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows.
+**This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
 The current CI run for the foundation commit passed lint, migrations and tests. That result verifies the current automated checks, not production readiness.
 
@@ -61,7 +61,23 @@ Useful commands: `make up`, `make down`, `make migrate`, `make test` and `make l
 
 ## Configuration and security
 
-See `.env.example`. Production configuration requires `APP_ENV=production`, `AUTH_MODE=oidc`, `JWT_ISSUER`, `JWT_AUDIENCE` and `JWT_JWKS_URL`. Development authentication is not a production registration or identity-provider system. Production deployment, organization membership governance, evidence storage security, privacy controls and operational recovery remain unfinished.
+See `.env.example`. Production configuration requires `APP_ENV=production`, `AUTH_MODE=oidc`, `JWT_ISSUER`, `JWT_AUDIENCE` and `JWT_JWKS_URL`. Development authentication is not a production registration or identity-provider system. Production deployment, platform-role recovery, third-party evidence-sharing grants, public vehicle disclosure and operational recovery remain unfinished.
+
+## Evidence ingestion
+
+Evidence is uploaded against a specific vehicle assertion. The initial upload allowlist is PDF, JPEG, PNG and WebP; the supplied MIME header and filename are not trusted. Objects receive random storage keys, SHA-256 checksums and immutable version records, and are first written to a private quarantine directory.
+
+An object is downloadable only after ClamAV reports it clean. Infected objects are rejected; scanner errors or disabled scanning leave the object quarantined. A platform reviewer can retry scanning a quarantined artifact. A claim cannot be marked verified unless it has attached, available evidence with a recorded clean scan result; PostgreSQL enforces this invariant as well as the API.
+
+The local Compose profile includes an optional ClamAV service. To run it locally, set `EVIDENCE_SCAN_MODE=clamav` in `.env` and start the scanner profile:
+
+```bash
+docker compose --profile malware-scanning up --build -d
+```
+
+The default development setting leaves uploads quarantined, with no download path, until scanning is configured. The current download policy is deliberately narrow: only the uploader or an authenticated platform reviewer can retrieve an available artifact. Evidence sharing with principals, owners and external professionals requires explicit resource grants and is not yet exposed.
+
+Production deployment must use a persistent private evidence volume, encrypted storage and backups, ClamAV availability, request-size limits at the reverse proxy, and a reviewed retention/quarantine-cleanup process. The initial filesystem adapter is a single-node implementation; it is not yet a distributed object-storage deployment.
 
 ## Project status
 

@@ -145,6 +145,43 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert authority_claim.status_code == 201, authority_claim.text
     assertion_id = authority_claim.json()["assertion_id"]
 
+    evidence_upload = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/assertions/{assertion_id}/evidence",
+        data={
+            "title": "Signed vehicle selling mandate",
+            "artifact_type": "document",
+            "confidentiality": "restricted",
+        },
+        files={
+            "file": (
+                "../../signed-mandate.pdf",
+                b"%PDF-1.7\\nDOC01 integration evidence\\n",
+                "application/pdf",
+            )
+        },
+        headers=_headers(seller_token),
+    )
+    assert evidence_upload.status_code == 201, evidence_upload.text
+    evidence_record = evidence_upload.json()
+    assert evidence_record["lifecycle_status"] == "available"
+    assert evidence_record["download_available"] is True
+
+    evidence_download = client.get(
+        f"/api/v1/evidence/{evidence_record['artifact_id']}/download",
+        headers=_headers(seller_token),
+    )
+    assert evidence_download.status_code == 200
+    assert evidence_download.content.startswith(b"%PDF-1.7")
+    assert evidence_download.headers["content-type"] == "application/octet-stream"
+    assert evidence_download.headers["x-content-type-options"] == "nosniff"
+    assert "signed-mandate.pdf" in evidence_download.headers["content-disposition"]
+
+    outsider_evidence = client.get(
+        f"/api/v1/evidence/{evidence_record['artifact_id']}/download",
+        headers=_headers(outsider_token),
+    )
+    assert outsider_evidence.status_code == 403
+
     unauthorized_review = client.post(
         f"/api/v1/assertions/{assertion_id}/verify",
         json={"outcome": "confirmed", "notes": "Reviewed signed authority document."},
@@ -300,7 +337,7 @@ def test_authentication_and_reference_data(api_client):
     assert api_client.get("/health/live").json() == {"status": "alive"}
     ready = api_client.get("/health/ready")
     assert ready.status_code == 200
-    assert ready.json()["migrations_applied"] >= 9
+    assert ready.json()["migrations_applied"] >= 15
 
     assert api_client.get("/api/v1/reference/currencies").status_code == 200
     assert api_client.get("/api/v1/catalog/manufacturers").status_code == 200
