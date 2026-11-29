@@ -406,6 +406,8 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert latest_cost["supersedes_inventory_cost_id"] == cost_id
     assert latest_cost["correction_reason"] == "Corrected amount from the inspection receipt."
     assert latest_cost["is_current"] is True
+    assert original_cost["created_by"] == seller_id
+    assert latest_cost["created_by"] == seller_id
 
     duplicate_correction = client.post(
         f"/api/v1/inventory/costs/{cost_id}/corrections",
@@ -609,6 +611,35 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             pass
         else:
             raise AssertionError("Inventory position transition history must be immutable.")
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE inventory.inventory_cost
+                       SET amount_minor = amount_minor + 1
+                     WHERE inventory_cost_id = %s
+                    """,
+                    (cost_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Inventory cost records must be immutable; corrections append a new row.")
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    DELETE FROM inventory.inventory_cost
+                     WHERE inventory_cost_id = %s
+                    """,
+                    (cost_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Inventory cost records must not be deletable.")
 
         try:
             with connection.transaction():
