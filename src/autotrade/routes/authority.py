@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
-from psycopg.errors import ForeignKeyViolation, UniqueViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from psycopg.types.range import Range
 
 from autotrade.auth import Actor, get_current_actor, require_role
@@ -379,22 +379,39 @@ def activate_selling_authorization(
                 detail="The verified assertion does not cover these parties and permissions.",
             )
 
+        canonical_vehicle = connection.execute(
+            """
+            SELECT identity.resolve_canonical_vehicle_id(%s) AS canonical_vehicle_id
+            """,
+            (authorization["vehicle_id"],),
+        ).fetchone()
+        canonical_vehicle_id = canonical_vehicle["canonical_vehicle_id"]
+
+        # The database trigger takes the same transaction-scoped lock. Acquiring
+        # it here first gives the API a fresh, serialized conflict check and a
+        # user-friendly 409; the trigger remains the final integrity boundary.
+        connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s::TEXT, 0))",
+            (str(canonical_vehicle_id),),
+        )
+
         conflict = connection.execute(
             """
-            SELECT 1
+            SELECT other.authorization_id
               FROM ownership.selling_authorization other
-             WHERE other.vehicle_id = %s
-               AND other.authorization_id <> %s
+             WHERE other.authorization_id <> %s
                AND other.authorization_status = 'active'
                AND other.valid_during && %s
                AND (other.exclusive OR %s)
+               AND identity.resolve_canonical_vehicle_id(other.vehicle_id) = %s
+             ORDER BY other.authorization_id
              LIMIT 1
             """,
             (
-                authorization["vehicle_id"],
                 authorization_id,
                 authorization["valid_during"],
                 authorization["exclusive"],
+                canonical_vehicle_id,
             ),
         ).fetchone()
         if conflict:
@@ -404,24 +421,30 @@ def activate_selling_authorization(
             )
 
         _set_audit_context(connection, actor.participant_id, body.review_note)
-        connection.execute(
-            """
-            UPDATE ownership.selling_authorization
-               SET authorization_status = 'active',
-                   evidence_assertion_id = %s,
-                   reviewed_by = %s,
-                   reviewed_at = %s,
-                   review_note = %s
-             WHERE authorization_id = %s
-            """,
-            (
-                body.evidence_assertion_id,
-                actor.participant_id,
-                now,
-                body.review_note,
-                authorization_id,
-            ),
-        )
+        try:
+            connection.execute(
+                """
+                UPDATE ownership.selling_authorization
+                   SET authorization_status = 'active',
+                       evidence_assertion_id = %s,
+                       reviewed_by = %s,
+                       reviewed_at = %s,
+                       review_note = %s
+                 WHERE authorization_id = %s
+                """,
+                (
+                    body.evidence_assertion_id,
+                    actor.participant_id,
+                    now,
+                    body.review_note,
+                    authorization_id,
+                ),
+            )
+        except CheckViolation as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="An overlapping exclusive selling authorization already controls this vehicle.",
+            ) from exc
         record_event(
             connection,
             event_type="ownership.selling_authorization.activated",

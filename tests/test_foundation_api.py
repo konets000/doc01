@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import psycopg
@@ -525,6 +527,88 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         headers=_headers(seller_token),
     )
     assert blocked_new_position.status_code == 409
+
+    # Create two overlapping, principal-consented mandates, then activate
+    # them concurrently through independent PostgreSQL connections.
+    concurrent_authorization_ids = []
+    for _ in range(2):
+        pending = client.post(
+            f"/api/v1/vehicles/{vehicle_id}/selling-authorizations",
+            json={
+                "principal_party_id": principal_id,
+                "permissions": ["advertise", "negotiate"],
+                "exclusive": True,
+            },
+            headers=_headers(seller_token),
+        )
+        assert pending.status_code == 201, pending.text
+        pending_id = pending.json()["authorization_id"]
+        consent = client.post(
+            f"/api/v1/selling-authorizations/{pending_id}/respond",
+            json={
+                "decision": "accepted",
+                "note": "I approve this concurrent mandate request.",
+            },
+            headers=_headers(principal_token),
+        )
+        assert consent.status_code == 200, consent.text
+        concurrent_authorization_ids.append(pending_id)
+
+    settings = get_settings()
+    activation_barrier = Barrier(2)
+
+    def activate_directly(authorization_to_activate: str) -> str:
+        try:
+            with psycopg.connect(settings.database_url) as connection:
+                with connection.transaction():
+                    connection.execute(
+                        """
+                        SELECT set_config('doc01.actor_id', %s, TRUE),
+                               set_config('doc01.status_reason', %s, TRUE)
+                        """,
+                        (reviewer_id, "Concurrent activation regression test."),
+                    )
+                    activation_barrier.wait(timeout=15)
+                    connection.execute(
+                        """
+                        UPDATE ownership.selling_authorization
+                           SET authorization_status = 'active',
+                               evidence_assertion_id = %s,
+                               reviewed_by = %s,
+                               reviewed_at = clock_timestamp(),
+                               review_note = %s
+                         WHERE authorization_id = %s
+                        """,
+                        (
+                            assertion_id,
+                            reviewer_id,
+                            "Concurrent activation regression test.",
+                            authorization_to_activate,
+                        ),
+                    )
+            return "active"
+        except psycopg.errors.CheckViolation:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(activate_directly, concurrent_authorization_ids))
+
+    assert sorted(outcomes) == ["active", "conflict"]
+
+    with psycopg.connect(settings.database_url) as connection:
+        concurrent_states = connection.execute(
+            """
+            SELECT authorization_status, count(*)
+              FROM ownership.selling_authorization
+             WHERE authorization_id = ANY(%s::UUID[])
+             GROUP BY authorization_status
+            """,
+            (concurrent_authorization_ids,),
+        ).fetchall()
+    assert {row[0]: row[1] for row in concurrent_states} == {
+        "active": 1,
+        "pending_review": 1,
+    }
 
     settings = get_settings()
     with psycopg.connect(settings.database_url) as connection:
