@@ -102,16 +102,16 @@ def resolve_vehicle_passport_access(
 
     mandate = connection.execute(
         """
-        SELECT authorization.authorized_party_id
-          FROM ownership.selling_authorization authorization
-         WHERE authorization.vehicle_id = %s
-           AND authorization.authorization_status = 'active'
-           AND authorization.valid_during @> clock_timestamp()
-           AND authorization.permissions && ARRAY[
+        SELECT authz.authorized_party_id
+          FROM ownership.selling_authorization authz
+         WHERE authz.vehicle_id = %s
+           AND authz.authorization_status = 'active'
+           AND authz.valid_during @> clock_timestamp()
+           AND authz.permissions && ARRAY[
                'advertise', 'negotiate', 'accept_offer', 'sign_agreement', 'manage_handover'
            ]::TEXT[]
            AND (
-                authorization.authorized_party_id = %s
+                authz.authorized_party_id = %s
                 OR EXISTS (
                     SELECT 1
                       FROM participants.organization_membership membership
@@ -119,7 +119,7 @@ def resolve_vehicle_passport_access(
                         ON grant_record.participant_id = membership.person_id
                        AND grant_record.scope_type = 'organization'
                        AND grant_record.scope_id = membership.organization_id
-                     WHERE membership.organization_id = authorization.authorized_party_id
+                     WHERE membership.organization_id = authz.authorized_party_id
                        AND membership.person_id = %s
                        AND membership.membership_status = 'active'
                        AND membership.valid_during @> clock_timestamp()
@@ -130,7 +130,7 @@ def resolve_vehicle_passport_access(
                        AND grant_record.valid_during @> clock_timestamp()
                 )
            )
-         ORDER BY authorization.created_at DESC
+         ORDER BY authz.created_at DESC
          LIMIT 1
         """,
         (vehicle_id, actor.participant_id, actor.participant_id),
@@ -145,14 +145,14 @@ def resolve_vehicle_passport_access(
         """
         SELECT position.participant_id
           FROM inventory.inventory_position position
-          JOIN ownership.selling_authorization authorization
+          JOIN ownership.selling_authorization authz
             ON authorization.authorization_id = position.authorization_id
-           AND authorization.vehicle_id = position.vehicle_id
+           AND authz.vehicle_id = position.vehicle_id
          WHERE position.vehicle_id = %s
            AND position.position_status = 'open'
-           AND authorization.authorization_status = 'active'
-           AND authorization.permissions @> ARRAY['advertise']::TEXT[]
-           AND authorization.valid_during @> clock_timestamp()
+           AND authz.authorization_status = 'active'
+           AND authz.permissions @> ARRAY['advertise']::TEXT[]
+           AND authz.valid_during @> clock_timestamp()
            AND EXISTS (
                SELECT 1
                  FROM inventory.availability_period availability
