@@ -18,6 +18,7 @@ from autotrade.events import record_event
 from autotrade.evidence_scanner import ScanResult, scan_evidence_file
 from autotrade.evidence_storage import (
     EvidenceStorage,
+    LocalEvidenceStorage,
     detect_evidence_media_type,
     sanitize_original_filename,
 )
@@ -30,7 +31,7 @@ EvidenceConfidentiality = Literal["participant_only", "restricted", "sensitive"]
 
 
 def _storage() -> EvidenceStorage:
-    return EvidenceStorage(get_settings().evidence_storage_root)
+    return LocalEvidenceStorage(get_settings().evidence_storage_root)
 
 
 def _validate_artifact_media_type(
