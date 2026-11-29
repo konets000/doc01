@@ -239,7 +239,7 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
 def test_unverified_identifier_match_requires_platform_review(api_client):
     client = api_client
     _, submitter_token = _actor(f"Ambiguous intake submitter {uuid4()}")
-    reviewer_id, reviewer_token = _actor(f"Case reviewer {uuid4()}", ["platform:verify"])
+    _, reviewer_token = _actor(f"Case reviewer {uuid4()}", ["platform:verify"])
 
     first = _intake(
         client,
