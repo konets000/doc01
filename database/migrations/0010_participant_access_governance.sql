@@ -118,7 +118,7 @@ CREATE INDEX role_grant_actor_scope_idx
     WHERE revoked_at IS NULL;
 
 CREATE FUNCTION participants.validate_organization_membership_types() RETURNS TRIGGER
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $$
 DECLARE
     organization_kind TEXT;
     person_kind TEXT;
