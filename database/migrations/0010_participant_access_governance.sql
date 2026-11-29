@@ -63,7 +63,8 @@ CREATE TABLE participants.organization_membership (
     CHECK (core.is_valid_tstzrange(valid_during)),
     CHECK (
         (membership_status = 'active' AND revoked_at IS NULL)
-        OR (membership_status = 'revoked' AND revoked_at IS NOT NULL AND revoked_by IS NOT NULL)
+        OR (membership_status = 'revoked' AND revoked_at IS NOT NULL AND revoked_by IS NOT NULL
+            AND revocation_reason IS NOT NULL AND length(trim(revocation_reason)) >= 12)
     )
 );
 
@@ -136,7 +137,7 @@ BEGIN
     END IF;
 
     IF person_kind IS DISTINCT FROM 'person' THEN
-        RAISE EXCEPTION 'Membership subject % must be a person participant', NEW.person_id
+        RAISE EXCEPTION 'Membership subject % must be a person participant', NEW.invited_person_id
             USING ERRCODE = '23514';
     END IF;
 
