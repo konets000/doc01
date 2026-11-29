@@ -35,7 +35,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     denied_catalog_write = client.post(
         "/api/v1/catalog/manufacturers",
         json=manufacturer_payload,
-        headers=_headers(catalog_steward_token),
+        headers=_headers(seller_token),
     )
     assert denied_catalog_write.status_code == 403, denied_catalog_write.text
 
