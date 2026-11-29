@@ -170,7 +170,7 @@ def test_organization_membership_invitation_acceptance_and_revocation(api_client
 
 def test_membership_invitation_expiry_is_persisted(api_client):
     client = api_client
-    owner_id, owner_token = _actor(f"Owner {uuid4()}")
+    _, owner_token = _actor(f"Owner {uuid4()}")
     invitee_id, invitee_token = _actor(f"Invitee {uuid4()}")
 
     organization = client.post(
