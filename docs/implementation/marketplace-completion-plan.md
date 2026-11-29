@@ -1,7 +1,7 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Current baseline:** `main` at `b1a98b7f50415e8765805b4d0422d429a3a02eed`  
+**Current baseline:** `main` at `79a9b0f6ea2fafc3f14be71ed931c69acf042484`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
@@ -16,14 +16,14 @@ This plan turns the current foundation into an operational marketplace. It delib
 - **WP-05 initial slices merged in PRs #25–27:** catalog writes restricted to stewards, core hierarchy/attribute read APIs added, and ADR-0006 established the staged provider-ingestion/reconciliation contract.
 - **WP-06 initial lifecycle slice merged in PR #29:** migration 0017 adds append-only position/availability histories, explicit state-transition APIs, mandate revocation with same-transaction suspension of affected positions, and live advertising-eligibility checks.
 - **WP-06 cost ledger merged in PR #31:** migration 0018 adds creator attribution, seller-scoped cost creation/history, append-only correction lineage, canonical-vehicle evidence checks and domain events.
-- **WP-06 exclusivity policy defined in PR #32 / ADR-0007:** overlapping active non-exclusive mandates may coexist; any overlapping active mandate conflicts when either mandate is exclusive. Canonical identity resolution and lock/trigger enforcement remain to be implemented.
+- **WP-06 exclusivity implemented in PR #34 / migration 0019, following ADR-0007 in PR #32:** overlapping active non-exclusive mandates may coexist; if either mandate is exclusive, overlapping active mandates on the same canonical vehicle conflict. The API and database trigger share a transaction-scoped advisory lock; a concurrent two-connection integration test verifies one winner.
 
 These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations. WP-04 still needs manufacturer/registry adapters, jurisdiction-specific identifier rules, match-score calibration, dual review for high-risk merges and canonical-ID integration across future commercial domains.
 
 
 ## Current execution state — baseline 29 November 2026
 
-The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29 and #31 should not be repeated; implement the remaining WP-06 exclusivity behavior according to ADR-0007. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
+The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29, #31 and #34 should not be repeated; finish the remaining alias/merge, duplicate-position and reconciliation work. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
 
 | Package | Delivered in main | Remaining emphasis |
 |---|---|---|
@@ -33,7 +33,7 @@ The current main branch includes initial implementation slices from WP-01 throug
 | WP-03 | PR #22: quarantine-first assertion-bound upload, integrity, ClamAV scanning and evidence-backed verification | Production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
 | WP-04 | PR #23: identifier intake, explainable conservative matching, reviewer decisions, evidence-backed verification and canonical redirects | Provider/jurisdiction rules, empirical calibration, dual review and canonical-ID adoption by future domains |
 | WP-05 | PR #25: catalog-admin-only writes; PR #26: catalog hierarchy/attribute read APIs; PR #27: ADR-0006 ingestion/reconciliation contract | Provider configuration and source-policy review, staged imports, versioned mappings, replay, reconciliation cases, field provenance and controlled publication |
-| WP-06 | PR #29: audited position/availability transitions, immutable histories, principal mandate revocation and same-transaction inventory suspension, live eligibility checks; PR #31: attributed cost ledger, seller-scoped read/create, append-only correction lineage; PR #32: ADR-0007 exclusivity policy | Implement canonical-vehicle lock/trigger enforcement and merge-time conflict validation; reconciliation; transaction-owned reserved/sold transitions; expanded concurrency/upgrade tests |
+| WP-06 | PR #29: audited position/availability and revocation; PR #31: attributable cost ledger and append-only corrections; PR #32/ADR-0007 + PR #34/migration 0019: canonical-vehicle lock/trigger enforcement with concurrent activation test | Alias/merge-specific coverage and merge-time coordination; duplicate-position policy under one mandate; reconciliation; transaction-owned reserved/sold transitions; expanded concurrency/upgrade tests |
 | WP-07 | Append-only event records and local runtime | Transactional outbox, workers, operations, monitoring and recovery |
 | WP-08–13 | Not yet implemented | Commercial supply through completed transaction |
 | WP-14–16 | Not yet implemented | Market intelligence, technical knowledge and international expansion |
