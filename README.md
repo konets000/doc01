@@ -10,7 +10,7 @@ The main branch contains the foundation API, 21 ordered PostgreSQL migrations, l
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-PR #39's pull-request CI ([#79](https://github.com/konets000/doc01/actions/runs/46322717650)) passed lint, all 21 migrations and the PostgreSQL integration suite. The post-merge main-branch run is [#80](https://github.com/konets000/doc01/actions/runs/46322814668). That result verifies the configured automated checks, not production readiness.
+PR #39's pull-request CI ([#79](https://github.com/konets000/doc01/actions/runs/46322717650)) and post-merge main CI ([#80](https://github.com/konets000/doc01/actions/runs/46322814668)) passed lint, all 21 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
 
 Read the current assessment and execution baseline:
 - [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
