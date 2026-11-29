@@ -1,0 +1,283 @@
+from uuid import uuid4
+
+import psycopg
+
+from autotrade.config import get_settings
+from autotrade.dev_actor import create_dev_actor
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _actor(name: str, roles: list[str] | None = None) -> tuple[str, str]:
+    participant_id, token = create_dev_actor(name, roles or [])
+    return participant_id, token
+
+
+def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
+    client = api_client
+    seller_id, seller_token = _actor(f"Seller {uuid4()}")
+    principal_id, _ = _actor(f"Principal {uuid4()}")
+    reviewer_id, reviewer_token = _actor(f"Reviewer {uuid4()}", ["platform:verify"])
+    _, outsider_token = _actor(f"Outsider {uuid4()}")
+
+    jurisdictions = client.get("/api/v1/reference/jurisdictions").json()
+    chile = next(row for row in jurisdictions if row["country_code"] == "CL")
+
+    manufacturer = client.post(
+        "/api/v1/catalog/manufacturers",
+        json={"legal_name": f"Test Motor Company {uuid4()}", "country_of_origin": "JP"},
+        headers=_headers(seller_token),
+    )
+    assert manufacturer.status_code == 201, manufacturer.text
+    manufacturer_id = manufacturer.json()["manufacturer_id"]
+
+    brand = client.post(
+        "/api/v1/catalog/brands",
+        json={
+            "brand_name": f"Test Brand {uuid4()}",
+            "manufacturer_id": manufacturer_id,
+            "relationship_type": "manufactured_by",
+        },
+        headers=_headers(seller_token),
+    )
+    assert brand.status_code == 201, brand.text
+
+    concept = client.post(
+        "/api/v1/catalog/vehicle-concepts",
+        json={
+            "brand_id": brand.json()["brand_id"],
+            "concept_name": "Example Sedan",
+            "vehicle_category": "sedan",
+        },
+        headers=_headers(seller_token),
+    )
+    assert concept.status_code == 201, concept.text
+
+    generation = client.post(
+        f"/api/v1/catalog/vehicle-concepts/{concept.json()['vehicle_concept_id']}/generations",
+        json={
+            "generation_code": "G1",
+            "generation_name": "First generation",
+            "first_model_year": 2020,
+            "last_model_year": 2025,
+        },
+        headers=_headers(seller_token),
+    )
+    assert generation.status_code == 201, generation.text
+
+    specification = client.post(
+        f"/api/v1/catalog/generations/{generation.json()['generation_id']}/specifications",
+        json={
+            "jurisdiction_id": chile["jurisdiction_id"],
+            "model_year": 2022,
+            "variant_code": "2.0",
+            "display_name": "Example Sedan 2.0 — Chile 2022",
+        },
+        headers=_headers(seller_token),
+    )
+    assert specification.status_code == 201, specification.text
+
+    vehicle = client.post(
+        "/api/v1/vehicles",
+        json={
+            "input_channel": "manual",
+            "raw_payload": {"seller_note": "Initial intake record"},
+            "specification_id": specification.json()["specification_id"],
+        },
+        headers=_headers(seller_token),
+    )
+    assert vehicle.status_code == 201, vehicle.text
+    vehicle_id = vehicle.json()["vehicle_id"]
+    assert vehicle.json()["identity_status"] == "provisional"
+
+    identifier = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/identifiers",
+        json={
+            "identifier_type": "vin",
+            "issuing_authority": "manufacturer",
+            "jurisdiction_id": chile["jurisdiction_id"],
+            "value": "JTDBR32E720123456",
+        },
+        headers=_headers(seller_token),
+    )
+    assert identifier.status_code == 201, identifier.text
+    assert identifier.json()["verification_status"] == "unverified"
+
+    invalid_claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": "vehicle.mileage",
+            "value": "unknown miles",
+            "unit_code": "km",
+        },
+        headers=_headers(seller_token),
+    )
+    assert invalid_claim.status_code == 422, invalid_claim.text
+
+    mileage_claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": "vehicle.mileage",
+            "value": 42112,
+            "unit_code": "km",
+            "source_display_name": "Seller declaration",
+        },
+        headers=_headers(seller_token),
+    )
+    assert mileage_claim.status_code == 201, mileage_claim.text
+    assert mileage_claim.json()["epistemic_status"] == "claimed"
+
+    authority_claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": "ownership.selling_authority",
+            "value": {
+                "principal_party_id": principal_id,
+                "authorized_party_id": seller_id,
+                "permissions": ["advertise", "negotiate"],
+            },
+            "source_display_name": "Signed seller mandate",
+        },
+        headers=_headers(seller_token),
+    )
+    assert authority_claim.status_code == 201, authority_claim.text
+    assertion_id = authority_claim.json()["assertion_id"]
+
+    unauthorized_review = client.post(
+        f"/api/v1/assertions/{assertion_id}/verify",
+        json={"outcome": "confirmed", "notes": "Reviewed signed authority document."},
+        headers=_headers(seller_token),
+    )
+    assert unauthorized_review.status_code == 403
+
+    reviewed = client.post(
+        f"/api/v1/assertions/{assertion_id}/verify",
+        json={"outcome": "confirmed", "notes": "Reviewed signed authority document."},
+        headers=_headers(reviewer_token),
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["epistemic_status"] == "verified"
+
+    authorization = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/selling-authorizations",
+        json={
+            "principal_party_id": principal_id,
+            "permissions": ["advertise", "negotiate"],
+            "exclusive": True,
+        },
+        headers=_headers(seller_token),
+    )
+    assert authorization.status_code == 201, authorization.text
+    authorization_id = authorization.json()["authorization_id"]
+    assert authorization.json()["authorization_status"] == "pending_review"
+
+    inventory_body = {
+        "vehicle_id": vehicle_id,
+        "authorization_id": authorization_id,
+        "position_type": "consignment",
+    }
+    premature_inventory = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert premature_inventory.status_code == 409
+
+    activated = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/activate",
+        json={
+            "evidence_assertion_id": assertion_id,
+            "review_note": "Principal and agent mandate verified.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["authorization_status"] == "active"
+
+    inventory = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert inventory.status_code == 201, inventory.text
+    assert inventory.json()["availability_status"] == "available"
+
+    my_positions = client.get("/api/v1/inventory/positions", headers=_headers(seller_token))
+    assert my_positions.status_code == 200
+    assert any(row["vehicle_id"] == vehicle_id for row in my_positions.json())
+
+    passport = client.get(f"/api/v1/vehicles/{vehicle_id}/passport", headers=_headers(seller_token))
+    assert passport.status_code == 200, passport.text
+    assert passport.json()["vehicle"]["identity_status"] == "provisional"
+    assert len(passport.json()["assertions"]) == 2
+    assert passport.json()["identifiers"][0]["masked_value"].endswith("3456")
+    assert passport.json()["configuration_assessments"][0]["assessment_status"] == "reported"
+
+    denied_passport = client.get(
+        f"/api/v1/vehicles/{vehicle_id}/passport",
+        headers=_headers(outsider_token),
+    )
+    assert denied_passport.status_code == 403
+
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        assertion_history = connection.execute(
+            """
+            SELECT changed_by, change_reason
+              FROM evidence.assertion_status_history
+             WHERE assertion_id = %s
+               AND new_status = 'verified'
+            """,
+            (assertion_id,),
+        ).fetchone()
+        assert assertion_history is not None
+        assert str(assertion_history[0]) == reviewer_id
+        assert assertion_history[1] == "Reviewed signed authority document."
+
+        authorization_history = connection.execute(
+            """
+            SELECT changed_by, change_reason
+              FROM ownership.selling_authorization_status_history
+             WHERE authorization_id = %s AND new_status = 'active'
+            """,
+            (authorization_id,),
+        ).fetchone()
+        assert authorization_history is not None
+        assert str(authorization_history[0]) == reviewer_id
+        assert authorization_history[1] == "Principal and agent mandate verified."
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE events.domain_event
+                       SET event_type = 'tampered'
+                     WHERE aggregate_id = %s
+                    """,
+                    (vehicle_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Domain event rows must be immutable.")
+
+
+def test_authentication_and_reference_data(api_client):
+    assert api_client.get("/health/live").json() == {"status": "alive"}
+    ready = api_client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json()["migrations_applied"] >= 9
+
+    assert api_client.get("/api/v1/reference/currencies").status_code == 200
+    assert api_client.get("/api/v1/catalog/manufacturers").status_code == 200
+
+    unauthorized = api_client.get("/api/v1/inventory/positions")
+    assert unauthorized.status_code == 401
+
+    invalid = api_client.get(
+        "/api/v1/inventory/positions",
+        headers={"Authorization": "Bearer not-a-jwt"},
+    )
+    assert invalid.status_code == 401
