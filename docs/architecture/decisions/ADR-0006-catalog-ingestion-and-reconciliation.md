@@ -1,6 +1,6 @@
 # ADR-0006: Source-attributed catalog ingestion and steward reconciliation
 
-- **Status:** Proposed architecture for WP-05; implementation requires follow-up migrations and API work
+- **Status:** Accepted; initial provider registry, immutable usage-policy versions and mapping-version records implemented in migration 0023. Import execution and staged catalog reconciliation remain future WP-05 work.
 - **Date:** 2026-11-29
 - **Scope:** Manufacturer, brand, model concept, generation, market specification, powertrain and catalog-attribute provider ingestion
 
@@ -23,6 +23,18 @@ The critical distinction is between:
 5. what is asserted about an individual physical vehicle.
 
 A provider record must not silently become canonical truth, and a catalog specification must never be treated as proof of an individual vehicle's actual configuration.
+
+## Initial implementation boundary
+
+The first implementation slice realizes the source-governance prerequisite without enabling data ingestion:
+
+- A registered catalog provider is linked to a first-class `evidence.source` and a source-typed core entity.
+- Usage-policy versions preserve the license/terms URL, a hash of the reviewed terms snapshot, operation permissions (collection, storage, normalization, display and redistribution), attribution requirements, retention limit and jurisdiction scope.
+- Policy decisions are append-only. Approval/rejection must be made by a current platform catalog administrator other than the policy author; an approved policy can later be revoked by a different administrator.
+- Adapter and mapping definitions are versioned and immutable. PostgreSQL computes the SHA-256 hash from the stored JSONB definition.
+- No provider fetch, import job or canonical catalog write is enabled by this slice. The governance read API explicitly reports `ingestion_enabled: false`.
+
+A later import-job command must evaluate the latest approved, unrevoked policy at execution time for the exact operation, jurisdiction and field scope. Registration or possession of a mapping version is not ingestion authorization.
 
 ## Decision
 
