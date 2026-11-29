@@ -78,7 +78,7 @@ Use one modular monolith and one PostgreSQL database initially.
 - FastAPI exposes business-oriented commands and queries.
 - SQL migrations are the schema source of truth.
 - Domain modules own their own mutations.
-- An append-only event table provides the initial audit/outbox foundation.
+- An append-only event table records selected domain changes; it is not yet a transactional outbox or durable integration-delivery system.
 - Search indexes, analytics and recommendations are derived projections, never the authoritative source of vehicle facts.
 
 Do not introduce microservices, event sourcing for every table, a graph database, a distributed transaction coordinator or a custom payment/escrow system in the first release. There is no current scale or workflow evidence that justifies their operational cost.
@@ -101,7 +101,7 @@ Inventory creation is rejected unless the participant has an active authorizatio
 
 Production authentication uses OIDC-issued JWTs verified against a configured JWKS endpoint, issuer and audience. The token issuer/subject pair must be mapped to a DOC01 participant. Development HS256 tokens are explicitly disabled in production.
 
-The first build does not yet implement customer registration, organization membership administration, attribute-level privacy policy, document malware scanning or a full consent/retention system. Restricted evidence artifacts must not be exposed publicly until those controls exist.
+The current main branch implements initial participant and organization membership governance, database-backed scoped grants, selling-mandate principal consent, current relationship-based passport access, privacy projections and quarantine-first malware-scanned evidence ingestion. These are initial slices, not complete production capabilities. Production identity bootstrap/recovery, full consent/retention lifecycle, production object storage, third-party evidence grants and public listing-disclosure projections remain unfinished. Restricted evidence artifacts must not be exposed publicly until the relevant production controls and disclosure policy are complete.
 
 ## Explicit non-goals for this milestone
 
