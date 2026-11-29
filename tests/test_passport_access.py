@@ -79,6 +79,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
             """,
             (vehicle_id, "blue", source_id, other_id),
         ).fetchone()[0]
+        other_claim = str(other_claim)
 
     # Only a current contributor grant permits the submitter's limited passport view.
     passport = client.get(
