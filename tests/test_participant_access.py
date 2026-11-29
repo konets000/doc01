@@ -37,7 +37,7 @@ def test_organization_membership_invitation_acceptance_and_revocation(api_client
     administrator_id, administrator_token = _actor(f"Administrator {uuid4()}")
     member_id, member_token = _actor(f"Inventory operator {uuid4()}")
     worker_id, worker_token = _actor(f"Pending worker {uuid4()}")
-    outsider_id, outsider_token = _actor(f"Unrelated user {uuid4()}")
+    _, outsider_token = _actor(f"Unrelated user {uuid4()}")
 
     organization = client.post(
         "/api/v1/organizations",
@@ -199,9 +199,6 @@ def test_membership_invitation_expiry_is_persisted(api_client):
     )
     assert accepted.status_code == 410
 
-    from autotrade.config import get_settings
-    import psycopg
-
     settings = get_settings()
     with psycopg.connect(settings.database_url) as connection:
         row = connection.execute(
@@ -216,7 +213,7 @@ def test_membership_invitation_expiry_is_persisted(api_client):
 
 
 def test_platform_roles_are_database_grants_not_jwt_role_claims(api_client):
-    participant_id, token = _actor(f"Unprivileged {uuid4()}")
+    participant_id, _ = _actor(f"Unprivileged {uuid4()}")
     settings = get_settings()
     forged_token = jwt.encode(
         {
