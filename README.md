@@ -6,11 +6,11 @@ The initial implementation is a modular monolith backed by PostgreSQL. Domain bo
 
 ## Current implementation status
 
-The implementation branch contains the foundation API, sixteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. It supports catalog records, identifier-based intake, explainable candidate review, evidence-backed identifier verification, controlled canonical redirects, source-attributed assertions, selling-authority consent and inventory intake.
+The implementation branch contains the foundation API, sixteen ordered PostgreSQL migrations, local development authentication, participant/organization governance, scoped vehicle-passport privacy, quarantine-first evidence ingestion and deterministic vehicle identity resolution. Canonical catalog writes are steward-restricted, and read APIs expose brands, aliases, generations, market specifications, powertrains and attributes. Provider ingestion and catalog reconciliation are designed but not yet implemented.
 
 **This is not yet a usable marketplace.** There is no frontend, public listing publication, buyer discovery, messaging, negotiation, reservation, payment or completed transaction workflow. Some foundation capabilities are represented in the schema but do not yet have complete application workflows. This remains a technical foundation rather than a marketplace.
 
-The latest main-branch CI run ([#29](https://github.com/konets000/doc01/actions/runs/46317648055)) passed lint, all 16 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
+The latest main-branch CI run ([#40](https://github.com/konets000/doc01/actions/runs/46319304224)) passed lint, all 16 migrations and the PostgreSQL integration suite. That result verifies the configured automated checks, not production readiness.
 
 Read the current assessment and execution baseline:
 - [Current main-branch implementation audit](docs/audits/2026-11-current-main-audit.md)
@@ -19,6 +19,7 @@ Read the current assessment and execution baseline:
 - [Dependency-ordered completion plan](docs/implementation/marketplace-completion-plan.md)
 - [System architecture](docs/architecture/system.md)
 - [Historical design traceability](docs/source-traceability.md)
+- [Catalog ingestion and reconciliation decision](docs/architecture/decisions/ADR-0006-catalog-ingestion-and-reconciliation.md)
 - [Original design transcript](docs/archive/model01-source.txt)
 
 ## Architectural principles
