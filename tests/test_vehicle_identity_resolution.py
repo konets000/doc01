@@ -491,3 +491,38 @@ def test_database_rejects_direct_preverified_identifier_assignment(api_client):
             pass
         else:
             raise AssertionError("Verified identifier assignments must use the evidence-backed API.")
+
+
+def test_unrelated_participant_cannot_add_identifiers_or_claims_to_vehicle(api_client):
+    client = api_client
+    _, submitter_token = _actor(f"Vehicle owner contributor {uuid4()}")
+    _, unrelated_token = _actor(f"Unrelated participant {uuid4()}")
+    created = client.post(
+        "/api/v1/vehicles",
+        json={"input_channel": "manual", "raw_payload": {"purpose": "access-control test"}},
+        headers=_headers(submitter_token),
+    )
+    assert created.status_code == 201, created.text
+    vehicle_id = created.json()["vehicle_id"]
+
+    identifier = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/identifiers",
+        json={
+            "identifier_type": "vin",
+            "issuing_authority": "Manufacturer",
+            "value": "1FTFW1E50MFA12345",
+        },
+        headers=_headers(unrelated_token),
+    )
+    assert identifier.status_code == 403
+
+    claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": "vehicle.exterior_color",
+            "value": "red",
+            "source_display_name": "Unrelated observation",
+        },
+        headers=_headers(unrelated_token),
+    )
+    assert claim.status_code == 403
