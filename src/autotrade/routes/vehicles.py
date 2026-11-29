@@ -52,6 +52,15 @@ def create_vehicle(
                 """,
                 (vehicle_id, actor.participant_id),
             )
+            connection.execute(
+                """
+                INSERT INTO identity.vehicle_access_grant
+                    (vehicle_id, participant_id, access_level, access_status,
+                     valid_during, granted_by)
+                VALUES (%s, %s, 'contributor', 'active', tstzrange(%s, NULL, '[)'), %s)
+                """,
+                (vehicle_id, actor.participant_id, now, actor.participant_id),
+            )
             input_record = connection.execute(
                 """
                 INSERT INTO identity.input_record (submitted_by, input_channel, raw_payload)
