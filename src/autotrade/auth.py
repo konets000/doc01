@@ -118,6 +118,40 @@ def require_role(role: str) -> Callable:
     return dependency
 
 
+
+def assert_organization_permission(
+    connection: Connection,
+    actor: Actor,
+    organization_id: UUID,
+    permission: str,
+) -> None:
+    permitted = connection.execute(
+        """
+        SELECT 1
+          FROM participants.organization_membership membership
+          JOIN participants.role_grant grant_record
+            ON grant_record.participant_id = membership.person_id
+           AND grant_record.scope_type = 'organization'
+           AND grant_record.scope_id = membership.organization_id
+         WHERE membership.organization_id = %s
+           AND membership.person_id = %s
+           AND membership.membership_status = 'active'
+           AND membership.valid_during @> clock_timestamp()
+           AND grant_record.role_code = %s
+           AND grant_record.revoked_at IS NULL
+           AND grant_record.valid_during @> clock_timestamp()
+         LIMIT 1
+        """,
+        (organization_id, actor.participant_id, permission),
+    ).fetchone()
+
+    if permitted is None:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Active organization permission required: {permission}",
+        )
+
+
 def require_organization_permission(permission: str) -> Callable:
     def dependency(
         request: Request,
@@ -130,31 +164,7 @@ def require_organization_permission(permission: str) -> Callable:
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=404, detail="Organization not found.") from exc
 
-        permitted = connection.execute(
-            """
-            SELECT 1
-              FROM participants.organization_membership membership
-              JOIN participants.role_grant grant_record
-                ON grant_record.participant_id = membership.person_id
-               AND grant_record.scope_type = 'organization'
-               AND grant_record.scope_id = membership.organization_id
-             WHERE membership.organization_id = %s
-               AND membership.person_id = %s
-               AND membership.membership_status = 'active'
-               AND membership.valid_during @> clock_timestamp()
-               AND grant_record.role_code = %s
-               AND grant_record.revoked_at IS NULL
-               AND grant_record.valid_during @> clock_timestamp()
-             LIMIT 1
-            """,
-            (organization_id, actor.participant_id, permission),
-        ).fetchone()
-
-        if permitted is None:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Active organization permission required: {permission}",
-            )
+        assert_organization_permission(connection, actor, organization_id, permission)
         return actor
 
     return dependency
