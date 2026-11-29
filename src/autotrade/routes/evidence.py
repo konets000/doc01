@@ -79,7 +79,10 @@ async def _write_upload_to_quarantine(
         if byte_count == 0:
             raise HTTPException(status_code=422, detail="The evidence file is empty.")
 
-        media_type = detect_evidence_media_type(bytes(prefix))
+        try:
+            media_type = detect_evidence_media_type(bytes(prefix))
+        except ValueError as exc:
+            raise HTTPException(status_code=415, detail=str(exc)) from exc
         return path, byte_count, digest.hexdigest(), media_type
     except Exception:
         storage.delete(object_key)
@@ -410,6 +413,11 @@ def download_evidence_artifact(
             detail="Only the uploader or an authorized platform reviewer can download this evidence.",
         )
 
+    resolve_vehicle_passport_access(
+        connection,
+        actor,
+        vehicle_id=artifact["subject_entity_id"],
+    )
     storage = _storage()
     try:
         path = storage.resolve_available(artifact["storage_object_key"])
@@ -428,7 +436,6 @@ def download_evidence_artifact(
         path,
         media_type="application/octet-stream",
         filename=artifact["original_filename"] or "evidence",
-        content_disposition_type="attachment",
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
