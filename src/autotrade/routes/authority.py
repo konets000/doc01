@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
-from psycopg.errors import ForeignKeyViolation
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.types.range import Range
 
 from autotrade.auth import Actor, get_current_actor, require_role
@@ -14,6 +14,7 @@ from autotrade.schemas import (
     AssertionVerification,
     SellingAuthorizationActivate,
     SellingAuthorizationCreate,
+    SellingAuthorizationResponse,
 )
 
 router = APIRouter(tags=["authority"])
@@ -81,6 +82,94 @@ def request_selling_authorization(
         "authorization_status": authorization["authorization_status"],
         "vehicle_id": str(vehicle_id),
         "authorized_party_id": actor.participant_id,
+    }
+
+
+
+
+@router.post("/selling-authorizations/{authorization_id}/respond")
+def respond_to_selling_authorization(
+    authorization_id: UUID,
+    body: SellingAuthorizationResponse,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    now = datetime.now(timezone.utc)
+    try:
+        with connection.transaction():
+            authorization = connection.execute(
+                """
+                SELECT authorization_id, vehicle_id, principal_party_id, authorized_party_id,
+                       permissions, exclusive, valid_during, authorization_status
+                  FROM ownership.selling_authorization
+                 WHERE authorization_id = %s
+                 FOR UPDATE
+                """,
+                (authorization_id,),
+            ).fetchone()
+            if authorization is None:
+                raise HTTPException(status_code=404, detail="Selling authorization not found.")
+            if str(authorization["principal_party_id"]) != actor.participant_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Only the named principal can respond to this selling authorization.",
+                )
+            if authorization["authorization_status"] != "pending_review":
+                raise HTTPException(status_code=409, detail="This selling authorization is no longer pending review.")
+
+            connection.execute(
+                """
+                INSERT INTO ownership.selling_authorization_consent
+                    (authorization_id, principal_party_id, authorized_party_id, permissions,
+                     exclusive, valid_during, decision, decision_note, responded_by, responded_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    authorization_id,
+                    authorization["principal_party_id"],
+                    authorization["authorized_party_id"],
+                    authorization["permissions"],
+                    authorization["exclusive"],
+                    authorization["valid_during"],
+                    body.decision,
+                    body.note,
+                    actor.participant_id,
+                    now,
+                ),
+            )
+
+            if body.decision == "rejected":
+                _set_audit_context(connection, actor.participant_id, body.note)
+                connection.execute(
+                    """
+                    UPDATE ownership.selling_authorization
+                       SET authorization_status = 'rejected',
+                           review_note = %s
+                     WHERE authorization_id = %s
+                    """,
+                    (body.note, authorization_id),
+                )
+
+            record_event(
+                connection,
+                event_type=f"ownership.selling_authorization.principal_{body.decision}",
+                aggregate_type="vehicle_unit",
+                aggregate_id=authorization["vehicle_id"],
+                actor_id=actor.participant_id,
+                payload={
+                    "authorization_id": str(authorization_id),
+                    "principal_party_id": actor.participant_id,
+                    "decision": body.decision,
+                    "decision_note": body.note,
+                },
+            )
+    except UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="A principal response has already been recorded.") from exc
+
+    return {
+        "authorization_id": str(authorization_id),
+        "principal_consent": body.decision,
+        "recorded_at": now.isoformat(),
     }
 
 
@@ -191,6 +280,33 @@ def activate_selling_authorization(
             raise HTTPException(status_code=409, detail="Only pending authorizations can be activated.")
         if now not in authorization["valid_during"]:
             raise HTTPException(status_code=422, detail="The authorization is not currently valid.")
+
+        principal_consent = connection.execute(
+            """
+            SELECT 1
+              FROM ownership.selling_authorization_consent consent
+             WHERE consent.authorization_id = %s
+               AND consent.decision = 'accepted'
+               AND consent.principal_party_id = %s
+               AND consent.authorized_party_id = %s
+               AND consent.permissions = %s
+               AND consent.exclusive = %s
+               AND consent.valid_during = %s
+            """,
+            (
+                authorization_id,
+                authorization["principal_party_id"],
+                authorization["authorized_party_id"],
+                authorization["permissions"],
+                authorization["exclusive"],
+                authorization["valid_during"],
+            ),
+        ).fetchone()
+        if principal_consent is None:
+            raise HTTPException(
+                status_code=422,
+                detail="The named principal must explicitly accept these exact mandate terms before activation.",
+            )
 
         assertion = connection.execute(
             """

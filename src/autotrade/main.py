@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from psycopg import Connection
 
 from autotrade.db import close_pool, get_connection, open_pool
-from autotrade.routes import authority, catalog, inventory, reference, vehicles
+from autotrade.routes import authority, catalog, inventory, participants, reference, vehicles
 
 
 @asynccontextmanager
@@ -28,6 +28,7 @@ app = FastAPI(
 )
 
 app.include_router(reference.router, prefix="/api/v1")
+app.include_router(participants.router, prefix="/api/v1")
 app.include_router(catalog.router, prefix="/api/v1")
 app.include_router(vehicles.router, prefix="/api/v1")
 app.include_router(authority.router, prefix="/api/v1")

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from uuid import UUID
 
@@ -137,3 +137,41 @@ class InventoryPositionCreate(APIModel):
         if self.available_from.tzinfo is None or self.available_from.utcoffset() is None:
             raise ValueError("available_from must include a timezone.")
         return self
+
+
+OrganizationRole = Literal[
+    "organization:manage_members",
+    "inventory:manage",
+    "offers:manage",
+    "communication:manage",
+    "transactions:manage",
+]
+
+
+class OrganizationCreate(APIModel):
+    display_name: str = Field(min_length=2, max_length=180)
+
+
+class MembershipInvitationCreate(APIModel):
+    person_id: UUID
+    role_codes: list[OrganizationRole] = Field(min_length=1, max_length=5)
+    valid_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    valid_until: datetime = Field(
+        default_factory=lambda: datetime.now(timezone.utc) + timedelta(days=7)
+    )
+
+    @model_validator(mode="after")
+    def validate_invitation(self) -> "MembershipInvitationCreate":
+        _check_aware_range(self.valid_from, self.valid_until)
+        if len(set(self.role_codes)) != len(self.role_codes):
+            raise ValueError("Role codes must not contain duplicates.")
+        return self
+
+
+class MembershipRevoke(APIModel):
+    reason: str = Field(min_length=12, max_length=2000)
+
+
+class SellingAuthorizationResponse(APIModel):
+    decision: Literal["accepted", "rejected"]
+    note: str = Field(min_length=12, max_length=2000)

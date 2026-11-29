@@ -18,7 +18,7 @@ def _actor(name: str, roles: list[str] | None = None) -> tuple[str, str]:
 def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     client = api_client
     seller_id, seller_token = _actor(f"Seller {uuid4()}")
-    principal_id, _ = _actor(f"Principal {uuid4()}")
+    principal_id, principal_token = _actor(f"Principal {uuid4()}")
     reviewer_id, reviewer_token = _actor(f"Reviewer {uuid4()}", ["platform:verify"])
     _, outsider_token = _actor(f"Outsider {uuid4()}")
 
@@ -184,6 +184,21 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         headers=_headers(seller_token),
     )
     assert premature_inventory.status_code == 409
+
+    blocked_activation = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/activate",
+        json={"evidence_assertion_id": assertion_id, "review_note": "Independent evidence reviewed."},
+        headers=_headers(reviewer_token),
+    )
+    assert blocked_activation.status_code == 422
+
+    principal_decision = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/respond",
+        json={"decision": "accepted", "note": "I approve this specific selling mandate."},
+        headers=_headers(principal_token),
+    )
+    assert principal_decision.status_code == 200, principal_decision.text
+    assert principal_decision.json()["principal_consent"] == "accepted"
 
     activated = client.post(
         f"/api/v1/selling-authorizations/{authorization_id}/activate",
