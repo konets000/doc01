@@ -391,49 +391,55 @@ def download_evidence_artifact(
     actor: Annotated[Actor, Depends(get_current_actor)],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> FileResponse:
-    artifact = connection.execute(
-        """
-        SELECT artifact.artifact_id, artifact.created_by, artifact.subject_entity_id,
-               artifact.lifecycle_status, artifact.original_filename,
-               version.storage_object_key
-          FROM evidence.evidence_artifact artifact
-          JOIN evidence.artifact_version version USING (artifact_id)
-         WHERE artifact.artifact_id = %s
-           AND version.version_number = 1
-        """,
-        (artifact_id,),
-    ).fetchone()
-    if artifact is None:
-        raise HTTPException(status_code=404, detail="Evidence artifact not found.")
-    if artifact["lifecycle_status"] != "available":
-        raise HTTPException(status_code=409, detail="Evidence is not available for download.")
-    is_uploader = str(artifact["created_by"]) == actor.participant_id
-    is_platform_reviewer = "platform:verify" in actor.roles
-    if not (is_uploader or is_platform_reviewer):
-        raise HTTPException(
-            status_code=403,
-            detail="Only the uploader or an authorized platform reviewer can download this evidence.",
+    storage = _storage()
+    with connection.transaction():
+        artifact = connection.execute(
+            """
+            SELECT artifact.artifact_id, artifact.created_by, artifact.subject_entity_id,
+                   artifact.lifecycle_status, artifact.original_filename,
+                   version.storage_object_key
+              FROM evidence.evidence_artifact artifact
+              JOIN evidence.artifact_version version USING (artifact_id)
+             WHERE artifact.artifact_id = %s
+               AND version.version_number = 1
+            """,
+            (artifact_id,),
+        ).fetchone()
+        if artifact is None:
+            raise HTTPException(status_code=404, detail="Evidence artifact not found.")
+        if artifact["lifecycle_status"] != "available":
+            raise HTTPException(status_code=409, detail="Evidence is not available for download.")
+
+        is_uploader = str(artifact["created_by"]) == actor.participant_id
+        is_platform_reviewer = "platform:verify" in actor.roles
+        if not (is_uploader or is_platform_reviewer):
+            raise HTTPException(
+                status_code=403,
+                detail="Only the uploader or an authorized platform reviewer can download this evidence.",
+            )
+
+        resolve_vehicle_passport_access(
+            connection,
+            actor,
+            vehicle_id=artifact["subject_entity_id"],
+        )
+        try:
+            path = storage.resolve_available(artifact["storage_object_key"])
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Evidence object is missing from private storage.",
+            ) from exc
+
+        record_event(
+            connection,
+            event_type="evidence.artifact.downloaded",
+            aggregate_type="vehicle_unit",
+            aggregate_id=artifact["subject_entity_id"],
+            actor_id=UUID(actor.participant_id),
+            payload={"artifact_id": str(artifact_id)},
         )
 
-    resolve_vehicle_passport_access(
-        connection,
-        actor,
-        vehicle_id=artifact["subject_entity_id"],
-    )
-    storage = _storage()
-    try:
-        path = storage.resolve_available(artifact["storage_object_key"])
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Evidence object is missing from private storage.") from exc
-
-    record_event(
-        connection,
-        event_type="evidence.artifact.downloaded",
-        aggregate_type="vehicle_unit",
-        aggregate_id=artifact["subject_entity_id"],
-        actor_id=UUID(actor.participant_id),
-        payload={"artifact_id": str(artifact_id)},
-    )
     return FileResponse(
         path,
         media_type="application/octet-stream",
