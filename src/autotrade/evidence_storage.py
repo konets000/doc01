@@ -3,14 +3,33 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import BinaryIO, Protocol
 from uuid import uuid4
 
 
 _OBJECT_KEY_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 
 
-class EvidenceStorage:
-    """Private local object storage with a separate quarantine namespace."""
+class EvidenceStorage(Protocol):
+    """Storage contract; object keys are opaque identifiers, never user paths."""
+
+    def new_object_key(self) -> str: ...
+
+    def quarantine_path(self, object_key: str) -> Path: ...
+
+    def object_path(self, object_key: str) -> Path: ...
+
+    def create_quarantine_file(self, object_key: str) -> BinaryIO: ...
+
+    def promote(self, object_key: str) -> Path: ...
+
+    def resolve_available(self, object_key: str) -> Path: ...
+
+    def delete(self, object_key: str) -> None: ...
+
+
+class LocalEvidenceStorage:
+    """Private local filesystem adapter with separate quarantine and object namespaces."""
 
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).expanduser().resolve()
@@ -43,7 +62,7 @@ class EvidenceStorage:
         self._validate_key(object_key)
         return self.objects_dir / f"{object_key}.blob"
 
-    def create_quarantine_file(self, object_key: str):
+    def create_quarantine_file(self, object_key: str) -> BinaryIO:
         path = self.quarantine_path(object_key)
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         return os.fdopen(descriptor, "wb")
