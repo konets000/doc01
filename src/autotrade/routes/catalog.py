@@ -757,7 +757,7 @@ def create_provider_mapping_version(
             if provider is None:
                 raise HTTPException(status_code=404, detail="Catalog provider not found.")
 
-            connection.execute(
+            mapping_sha256_row = connection.execute(
                 """
                 INSERT INTO catalog.provider_mapping_version
                     (mapping_version_id, provider_id, adapter_name, adapter_version,
