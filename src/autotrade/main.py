@@ -5,7 +5,15 @@ from fastapi import Depends, FastAPI, HTTPException
 from psycopg import Connection
 
 from autotrade.db import close_pool, get_connection, open_pool
-from autotrade.routes import authority, catalog, evidence, inventory, participants, reference, vehicles
+from autotrade.routes import (
+    authority,
+    catalog,
+    evidence,
+    inventory,
+    participants,
+    reference,
+    vehicles,
+)
 
 
 @asynccontextmanager
