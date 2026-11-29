@@ -1,20 +1,20 @@
 # DOC01 roadmap
 
-**Current baseline:** `main` at `86aa9805a8645b8f63d9214ed3ff2ff41420fc8e` (29 November 2026).  
-**Latest main CI:** [run #75 — passed](https://github.com/konets000/doc01/actions/runs/46322342254).
+**Current baseline:** `main` at `6163656135c095ecbed09c0b257379502fda0253` (29 November 2026).  
+**Latest main CI:** [run #80 — passed](https://github.com/konets000/doc01/actions/runs/46322814668).
 
 The current implementation assessment is [the main-branch audit](audits/2026-11-current-main-audit.md). The original [foundation audit](audits/2026-11-foundation-audit.md) is historical and predates the merged participant, privacy, evidence and identity work. The [domain map](architecture/marketplace-domain-map.md) defines ownership boundaries; the [completion plan](implementation/marketplace-completion-plan.md) defines dependencies and release gates; the [GitHub backlog](implementation/github-backlog.md) maps work packages to issues.
 
 ## Current milestone — foundation partially implemented
 
-The repository has a working FastAPI/PostgreSQL modular-monolith foundation and 20 ordered migrations. PRs #20–23 delivered initial participant governance, passport privacy, evidence ingestion and vehicle identity resolution; PRs #25–26 delivered steward-only catalog writes and catalog read APIs; PR #27 established the catalog ingestion/reconciliation contract; PR #29 delivered the auditable inventory lifecycle and mandate-revocation controls; PR #31 added the attributable, append-only inventory cost ledger; PR #32 defined canonical-vehicle exclusivity in ADR-0007; PR #34 implemented activation-time advisory-lock serialization and database-trigger enforcement; PR #36 extended the invariant to reviewed vehicle-identity merges and historical aliases.
+The repository has a working FastAPI/PostgreSQL modular-monolith foundation and 21 ordered migrations. PRs #20–23 delivered initial participant governance, passport privacy, evidence ingestion and vehicle identity resolution; PRs #25–26 delivered steward-only catalog writes and catalog read APIs; PR #27 established the catalog ingestion/reconciliation contract; PR #29 delivered the auditable inventory lifecycle and mandate-revocation controls; PR #31 added the attributable, append-only inventory cost ledger; PR #32 defined canonical-vehicle exclusivity in ADR-0007; PR #34 implemented activation-time advisory-lock serialization and database-trigger enforcement; PR #36 extended the invariant to reviewed vehicle-identity merges and historical aliases; PR #39 added the shared/exclusive identity-mapping gate and activation-versus-merge concurrency coverage.
 
 These are meaningful executable workflows, not merely schema. They are not complete work packages: production bootstrap and storage, third-party evidence access, provider integrations, country-specific identity rules, high-risk merge controls and broader operations remain.
 
 The remaining foundation work is:
 1. WP-00 — migration-upgrade tests, API conventions, domain-focused tests, security checks and release discipline.
 2. WP-05 — licensed source integration, staged catalog ingestion, field-level reconciliation and controlled publication (write governance and core read APIs are already implemented).
-3. WP-06 — decide duplicate-position policy, add lifecycle reconciliation and implement transaction-owned reserved/sold controls (mandate exclusivity across activation and identity merges, state/mandate lifecycle and cost-ledger slices are implemented).
+3. WP-06 — decide duplicate-position policy, add lifecycle reconciliation and implement transaction-owned reserved/sold controls (mandate exclusivity across activation and identity merges, including canonical-mapping race protection, is implemented).
 4. WP-07 — durable outbox/workers, production operations, storage, monitoring and recovery before public operation or external side effects.
 
 WP-05 and WP-06 can progress in parallel when they use the existing access, evidence and identity contracts.
