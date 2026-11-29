@@ -137,7 +137,7 @@ def _activate_selling_authorization(
                 (authorization_id,),
             ).fetchone()
         assert row is not None
-        assert row["authorization_status"] == "pending_review"
+        assert row[0] == "pending_review"
 
 def _intake(client, token: str, identifiers: list[dict]):
     return client.post(
