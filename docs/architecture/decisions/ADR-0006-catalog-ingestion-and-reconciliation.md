@@ -1,8 +1,21 @@
 # ADR-0006: Source-attributed catalog ingestion and steward reconciliation
 
-- **Status:** Proposed architecture for WP-05; implementation requires follow-up migrations and API work
+- **Status:** Architecture accepted; first governed intake slice implemented in PR #48; normalization and reconciliation remain
 - **Date:** 2026-11-29
 - **Scope:** Manufacturer, brand, model concept, generation, market specification, powertrain and catalog-attribute provider ingestion
+
+
+## Implementation status — 29 November 2026
+
+PR #48 implements the first executable ingestion/provenance slice:
+
+- Catalog providers have stable identities linked to the existing evidence-source registry.
+- Providers remain disabled until a catalog steward records a reviewed license/usage decision. Import requires current approval for collection and storage.
+- Import jobs snapshot adapter, provider-schema, mapping and usage-policy references so later provider configuration changes do not rewrite the job's declared processing context.
+- Operator-invoked jobs accept source records with canonical JSON content hashes and idempotent replay behavior.
+- Imported source records, import-record links, provider-policy history and job-transition history are protected against mutation/deletion.
+
+This slice deliberately does **not** fetch from external providers, normalize provider payloads, create catalog field proposals, match canonical catalog entities or publish canonical catalog values. Those remain subsequent WP-05 work and must use a reviewed provider license and explicit steward decisions.
 
 ## Context
 
