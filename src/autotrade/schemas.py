@@ -362,3 +362,8 @@ class CatalogImportRecordCreate(APIModel):
         if self.retrieved_at.tzinfo is None or self.retrieved_at.utcoffset() is None:
             raise ValueError("retrieved_at must include a timezone.")
         return self
+
+
+class CatalogImportJobComplete(APIModel):
+    outcome: Literal["completed", "partial", "failed"]
+    reason: str = Field(min_length=12, max_length=2000)
