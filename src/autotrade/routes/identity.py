@@ -232,6 +232,20 @@ def verify_vehicle_identifier(
         ).fetchone()
         if assignment is None:
             raise HTTPException(status_code=404, detail="Vehicle identifier assignment not found.")
+
+        lock_key = "|".join(
+            (
+                assignment["identifier_type"],
+                assignment["issuing_authority"],
+                str(assignment["jurisdiction_id"] or ""),
+                assignment["normalized_value"],
+            )
+        )
+        connection.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (lock_key,),
+        )
+
         if assignment["verification_status"] not in {"unverified", "disputed"}:
             raise HTTPException(
                 status_code=409,
