@@ -194,6 +194,30 @@ def verify_assertion(
         if assertion is None:
             raise HTTPException(status_code=404, detail="Assertion not found.")
 
+        supporting_evidence = connection.execute(
+            """
+            SELECT link.artifact_id, link.artifact_version_number, link.relationship_type
+              FROM evidence.assertion_evidence link
+              JOIN evidence.evidence_artifact artifact
+                ON artifact.artifact_id = link.artifact_id
+              JOIN evidence.artifact_review review
+                ON review.artifact_id = link.artifact_id
+               AND review.version_number = link.artifact_version_number
+             WHERE link.assertion_id = %s
+               AND link.relationship_type IN ('supports', 'derived_from')
+               AND artifact.lifecycle_status = 'available'
+               AND review.review_type = 'malware_scan'
+               AND review.outcome = 'clean'
+             ORDER BY link.created_at, link.artifact_id
+            """,
+            (assertion_id,),
+        ).fetchall()
+        if body.outcome == "confirmed" and not supporting_evidence:
+            raise HTTPException(
+                status_code=422,
+                detail="A claim cannot be confirmed without attached evidence that passed malware scanning.",
+            )
+
         procedure = connection.execute(
             """
             SELECT procedure_id
@@ -220,6 +244,21 @@ def verify_assertion(
                 body.notes,
             ),
         ).fetchone()
+
+        for evidence_row in supporting_evidence:
+            connection.execute(
+                """
+                INSERT INTO evidence.verification_evidence
+                    (verification_id, artifact_id, artifact_version_number, relationship_type)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (
+                    verification["verification_id"],
+                    evidence_row["artifact_id"],
+                    evidence_row["artifact_version_number"],
+                    evidence_row["relationship_type"],
+                ),
+            )
 
         new_status = {
             "confirmed": "verified",
