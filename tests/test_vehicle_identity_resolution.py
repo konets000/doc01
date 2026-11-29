@@ -185,9 +185,27 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
     assert first.status_code == 201, first.text
     first_body = first.json()
     vehicle_id = first_body["vehicle_id"]
-    _verify_identifier(
+    assignment_id = _verify_identifier(
         client, vehicle_id, submitter_token, reviewer_token, "vin", "JTDBR32E720123456"
     )
+
+    # Verified identifier provenance cannot be rewritten after approval.
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE identity.vehicle_identifier_assignment
+                       SET evidence_assertion_id = NULL
+                     WHERE assignment_id = %s
+                    """,
+                    (assignment_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Verified identifier evidence provenance must be immutable.")
 
     second = _intake(
         client,
@@ -416,3 +434,60 @@ def test_vehicle_intake_rejects_invalid_vin_and_duplicate_normalized_identifiers
         ],
     )
     assert normalized_duplicate.status_code == 422
+
+
+def test_database_rejects_direct_preverified_identifier_assignment(api_client):
+    client = api_client
+    submitter_id, submitter_token = _actor(f"Direct verification bypass submitter {uuid4()}")
+
+    created = _intake(
+        client,
+        submitter_token,
+        [
+            {
+                "identifier_type": "vin",
+                "issuing_authority": "Manufacturer",
+                "value": "2FTRX18W1XCA12345",
+            }
+        ],
+    )
+    assert created.status_code == 201, created.text
+    vehicle_id = created.json()["vehicle_id"]
+    assignment_id = _assignment_id(vehicle_id, "vin", "2FTRX18W1XCA12345")
+
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        identifier_id = connection.execute(
+            """
+            SELECT identifier_id
+              FROM identity.vehicle_identifier_assignment
+             WHERE assignment_id = %s
+            """,
+            (assignment_id,),
+        ).fetchone()[0]
+        now = datetime.now(timezone.utc)
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    INSERT INTO identity.vehicle_identifier_assignment
+                        (identifier_id, vehicle_id, verification_status,
+                         valid_during, recorded_during, assigned_by, verified_by, verified_at)
+                    VALUES (%s, %s, 'verified',
+                            tstzrange(%s, NULL, '[)'), tstzrange(%s, NULL, '[)'),
+                            %s, %s, %s)
+                    """,
+                    (
+                        identifier_id,
+                        vehicle_id,
+                        now,
+                        now,
+                        submitter_id,
+                        submitter_id,
+                        now,
+                    ),
+                )
+        except psycopg.errors.CheckViolation:
+            pass
+        else:
+            raise AssertionError("Verified identifier assignments must use the evidence-backed API.")
