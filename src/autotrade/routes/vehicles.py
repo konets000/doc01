@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 from typing import Annotated, Any
-from unicodedata import normalize
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
