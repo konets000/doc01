@@ -289,7 +289,7 @@ def get_vehicle_passport(
 ) -> dict:
     vehicle = connection.execute(
         """
-        SELECT entity_id AS vehicle_id, identity_status, created_by, created_at
+        SELECT entity_id AS vehicle_id, identity_status, created_at
           FROM identity.vehicle_unit
          WHERE entity_id = %s
         """,
@@ -302,7 +302,6 @@ def get_vehicle_passport(
         connection,
         actor,
         vehicle_id=vehicle_id,
-        vehicle_creator_id=vehicle["created_by"],
     )
 
     # Only current identifier assignments are presented. Values remain masked
