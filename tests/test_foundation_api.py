@@ -345,6 +345,82 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert position_row["inventory_position_id"] == position_id
     assert position_row["advertising_eligible"] is True
 
+    cost_payload = {
+        "cost_category": "inspection",
+        "amount_minor": 125000,
+        "currency_code": "CLP",
+        "incurred_at": "2026-11-29T10:30:00Z",
+        "paid_by": seller_id,
+        "payment_status": "paid",
+    }
+    denied_cost_read = client.get(
+        f"/api/v1/inventory/positions/{position_id}/costs",
+        headers=_headers(outsider_token),
+    )
+    assert denied_cost_read.status_code == 403
+
+    recorded_cost = client.post(
+        f"/api/v1/inventory/positions/{position_id}/costs",
+        json=cost_payload,
+        headers=_headers(seller_token),
+    )
+    assert recorded_cost.status_code == 201, recorded_cost.text
+    cost_id = recorded_cost.json()["inventory_cost_id"]
+
+    cost_history = client.get(
+        f"/api/v1/inventory/positions/{position_id}/costs",
+        headers=_headers(seller_token),
+    )
+    assert cost_history.status_code == 200
+    assert len(cost_history.json()) == 1
+    assert cost_history.json()[0]["amount_minor"] == 125000
+    assert cost_history.json()[0]["is_current"] is True
+
+    corrected_cost = client.post(
+        f"/api/v1/inventory/costs/{cost_id}/corrections",
+        json={
+            **cost_payload,
+            "amount_minor": 135000,
+            "reason": "Corrected amount from the inspection receipt.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert corrected_cost.status_code == 201, corrected_cost.text
+    corrected_cost_id = corrected_cost.json()["inventory_cost_id"]
+
+    corrected_history = client.get(
+        f"/api/v1/inventory/positions/{position_id}/costs",
+        headers=_headers(seller_token),
+    )
+    assert corrected_history.status_code == 200
+    assert len(corrected_history.json()) == 2
+    original_cost = next(row for row in corrected_history.json() if row["inventory_cost_id"] == cost_id)
+    latest_cost = next(
+        row for row in corrected_history.json()
+        if row["inventory_cost_id"] == corrected_cost_id
+    )
+    assert original_cost["amount_minor"] == 125000
+    assert original_cost["is_current"] is False
+    assert original_cost["superseded_by"] == corrected_cost_id
+    assert latest_cost["amount_minor"] == 135000
+    assert latest_cost["supersedes_inventory_cost_id"] == cost_id
+    assert latest_cost["correction_reason"] == "Corrected amount from the inspection receipt."
+    assert latest_cost["is_current"] is True
+    assert original_cost["created_by"] == seller_id
+    assert latest_cost["created_by"] == seller_id
+
+    duplicate_correction = client.post(
+        f"/api/v1/inventory/costs/{cost_id}/corrections",
+        json={
+            **cost_payload,
+            "amount_minor": 140000,
+            "reason": "Attempt to correct a superseded entry.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert duplicate_correction.status_code == 409
+
+
     denied_position_transition = client.post(
         f"/api/v1/inventory/positions/{position_id}/transition",
         json={"target_status": "suspended", "reason": "Unrelated actor cannot change stock."},
@@ -535,6 +611,35 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             pass
         else:
             raise AssertionError("Inventory position transition history must be immutable.")
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE inventory.inventory_cost
+                       SET amount_minor = amount_minor + 1
+                     WHERE inventory_cost_id = %s
+                    """,
+                    (cost_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Inventory cost records must be immutable; corrections append a new row.")
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    DELETE FROM inventory.inventory_cost
+                     WHERE inventory_cost_id = %s
+                    """,
+                    (cost_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Inventory cost records must not be deletable.")
 
         try:
             with connection.transaction():
