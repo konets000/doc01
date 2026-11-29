@@ -54,12 +54,11 @@ def resolve_vehicle_passport_access(
     actor: Actor,
     *,
     vehicle_id: UUID,
-    vehicle_creator_id: UUID | None,
 ) -> PassportAccess:
     """Resolve current, scoped permission for a vehicle passport.
 
-    Historical rows, unverified ownership claims, expired mandates and closed
-    inventory positions do not grant current passport access.
+    Historical rows, unverified ownership claims, expired mandates, revoked
+    grants and closed inventory positions do not grant current access.
     """
     if {"platform:verify", "platform:manage_participants"}.intersection(actor.roles):
         return PassportAccess(level="platform")
@@ -99,47 +98,6 @@ def resolve_vehicle_passport_access(
     ).fetchone()
     if owner is not None:
         return PassportAccess(level="verified_owner", participant_scope_id=owner["participant_id"])
-
-    mandate = connection.execute(
-        """
-        SELECT authz.authorized_party_id
-          FROM ownership.selling_authorization authz
-         WHERE authz.vehicle_id = %s
-           AND authz.authorization_status = 'active'
-           AND authz.valid_during @> clock_timestamp()
-           AND authz.permissions && ARRAY[
-               'advertise', 'negotiate', 'accept_offer', 'sign_agreement', 'manage_handover'
-           ]::TEXT[]
-           AND (
-                authz.authorized_party_id = %s
-                OR EXISTS (
-                    SELECT 1
-                      FROM participants.organization_membership membership
-                      JOIN participants.role_grant grant_record
-                        ON grant_record.participant_id = membership.person_id
-                       AND grant_record.scope_type = 'organization'
-                       AND grant_record.scope_id = membership.organization_id
-                     WHERE membership.organization_id = authz.authorized_party_id
-                       AND membership.person_id = %s
-                       AND membership.membership_status = 'active'
-                       AND membership.valid_during @> clock_timestamp()
-                       AND grant_record.role_code IN (
-                           'inventory:manage', 'offers:manage', 'transactions:manage'
-                       )
-                       AND grant_record.revoked_at IS NULL
-                       AND grant_record.valid_during @> clock_timestamp()
-                )
-           )
-         ORDER BY authz.created_at DESC
-         LIMIT 1
-        """,
-        (vehicle_id, actor.participant_id, actor.participant_id),
-    ).fetchone()
-    if mandate is not None:
-        return PassportAccess(
-            level="authorized_agent",
-            participant_scope_id=mandate["authorized_party_id"],
-        )
 
     position = connection.execute(
         """
@@ -189,8 +147,62 @@ def resolve_vehicle_passport_access(
             participant_scope_id=position["participant_id"],
         )
 
-    if vehicle_creator_id is not None and str(vehicle_creator_id) == actor.participant_id:
-        return PassportAccess(level="contributor", participant_scope_id=vehicle_creator_id)
+    mandate = connection.execute(
+        """
+        SELECT authz.authorized_party_id
+          FROM ownership.selling_authorization authz
+         WHERE authz.vehicle_id = %s
+           AND authz.authorization_status = 'active'
+           AND authz.valid_during @> clock_timestamp()
+           AND authz.permissions && ARRAY[
+               'advertise', 'negotiate', 'accept_offer', 'sign_agreement', 'manage_handover'
+           ]::TEXT[]
+           AND (
+                authz.authorized_party_id = %s
+                OR EXISTS (
+                    SELECT 1
+                      FROM participants.organization_membership membership
+                      JOIN participants.role_grant grant_record
+                        ON grant_record.participant_id = membership.person_id
+                       AND grant_record.scope_type = 'organization'
+                       AND grant_record.scope_id = membership.organization_id
+                     WHERE membership.organization_id = authz.authorized_party_id
+                       AND membership.person_id = %s
+                       AND membership.membership_status = 'active'
+                       AND membership.valid_during @> clock_timestamp()
+                       AND grant_record.role_code IN (
+                           'inventory:manage', 'offers:manage', 'transactions:manage'
+                       )
+                       AND grant_record.revoked_at IS NULL
+                       AND grant_record.valid_during @> clock_timestamp()
+                )
+           )
+         ORDER BY authz.created_at DESC
+         LIMIT 1
+        """,
+        (vehicle_id, actor.participant_id, actor.participant_id),
+    ).fetchone()
+    if mandate is not None:
+        return PassportAccess(
+            level="authorized_agent",
+            participant_scope_id=mandate["authorized_party_id"],
+        )
+
+    contributor = connection.execute(
+        """
+        SELECT access_grant_id
+          FROM identity.vehicle_access_grant
+         WHERE vehicle_id = %s
+           AND participant_id = %s
+           AND access_level = 'contributor'
+           AND access_status = 'active'
+           AND valid_during @> clock_timestamp()
+         LIMIT 1
+        """,
+        (vehicle_id, actor.participant_id),
+    ).fetchone()
+    if contributor is not None:
+        return PassportAccess(level="contributor", participant_scope_id=UUID(actor.participant_id))
 
     raise HTTPException(
         status_code=403,
