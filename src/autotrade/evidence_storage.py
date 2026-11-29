@@ -45,8 +45,7 @@ class LocalEvidenceStorage:
             # Permissions may be controlled by the container volume owner.
             pass
 
-    @staticmethod
-    def new_object_key() -> str:
+    def new_object_key(self) -> str:
         return uuid4().hex
 
     @staticmethod
