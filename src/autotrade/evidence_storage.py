@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import BinaryIO, Protocol
 from uuid import uuid4
 
-
 _OBJECT_KEY_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 
 
