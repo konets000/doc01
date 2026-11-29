@@ -735,6 +735,8 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         ).fetchall()
         assert [(row[0], row[1]) for row in position_history] == [
             ("open", "suspended"),
+            ("suspended", "disputed"),
+            ("disputed", "suspended"),
             ("suspended", "open"),
             ("open", "suspended"),
         ]
