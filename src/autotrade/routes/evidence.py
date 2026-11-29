@@ -93,6 +93,16 @@ async def _write_upload_to_quarantine(
         await file.close()
 
 
+def _file_integrity_matches(path: Path, expected_sha256: str, expected_size: int) -> bool:
+    digest = hashlib.sha256()
+    byte_count = 0
+    with path.open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            digest.update(chunk)
+            byte_count += len(chunk)
+    return byte_count == expected_size and digest.hexdigest() == expected_sha256
+
+
 def _record_scan(
     connection: Connection,
     *,
@@ -331,11 +341,18 @@ def rescan_quarantined_artifact(
     if settings.evidence_scan_mode != "clamav":
         raise HTTPException(status_code=503, detail="Malware scanning is not configured.")
 
+    integrity_failure = False
+    result: ScanResult | None = None
+    lifecycle_status = "quarantined"
+    subject_entity_id: UUID | None = None
+    object_key: str | None = None
+
     with connection.transaction():
         artifact = connection.execute(
             """
             SELECT artifact.artifact_id, artifact.subject_entity_id,
-                   artifact.lifecycle_status, version.storage_object_key
+                   artifact.lifecycle_status, version.storage_object_key,
+                   version.sha256, version.file_size_bytes
               FROM evidence.evidence_artifact artifact
               JOIN evidence.artifact_version version USING (artifact_id)
              WHERE artifact.artifact_id = %s
@@ -349,34 +366,54 @@ def rescan_quarantined_artifact(
         if artifact["lifecycle_status"] != "quarantined":
             raise HTTPException(status_code=409, detail="Only quarantined evidence can be scanned.")
 
-        try:
-            quarantined_path = storage.quarantine_path(artifact["storage_object_key"])
-            result = _scan(quarantined_path)
-        except FileNotFoundError as exc:
-            raise HTTPException(status_code=503, detail="Quarantined file is missing from private storage.") from exc
-        if result is None:
-            raise HTTPException(status_code=503, detail="No malware scanner is available.")
-        lifecycle_status = _apply_scan_result(
-            connection,
-            storage,
-            artifact_id=artifact_id,
-            object_key=artifact["storage_object_key"],
-            result=result,
-        )
-        record_event(
-            connection,
-            event_type="evidence.artifact.scan_completed",
-            aggregate_type="vehicle_unit",
-            aggregate_id=artifact["subject_entity_id"],
-            actor_id=UUID(actor.participant_id),
-            payload={
-                "artifact_id": str(artifact_id),
-                "outcome": result.outcome,
-                "lifecycle_status": lifecycle_status,
-                "scanner_name": result.scanner_name,
-            },
-        )
+        subject_entity_id = artifact["subject_entity_id"]
+        object_key = artifact["storage_object_key"]
+        quarantined_path = storage.quarantine_path(object_key)
+        integrity_failure = not quarantined_path.is_file()
+        if not integrity_failure:
+            integrity_failure = not _file_integrity_matches(
+                quarantined_path,
+                artifact["sha256"],
+                artifact["file_size_bytes"],
+            )
 
+        if integrity_failure:
+            record_event(
+                connection,
+                event_type="evidence.artifact.integrity_check_failed",
+                aggregate_type="vehicle_unit",
+                aggregate_id=subject_entity_id,
+                actor_id=UUID(actor.participant_id),
+                payload={"artifact_id": str(artifact_id), "stage": "quarantine_rescan"},
+            )
+        else:
+            result = _scan(quarantined_path)
+            if result is None:
+                raise HTTPException(status_code=503, detail="No malware scanner is available.")
+            lifecycle_status = _apply_scan_result(
+                connection,
+                storage,
+                artifact_id=artifact_id,
+                object_key=object_key,
+                result=result,
+            )
+            record_event(
+                connection,
+                event_type="evidence.artifact.scan_completed",
+                aggregate_type="vehicle_unit",
+                aggregate_id=subject_entity_id,
+                actor_id=UUID(actor.participant_id),
+                payload={
+                    "artifact_id": str(artifact_id),
+                    "outcome": result.outcome,
+                    "lifecycle_status": lifecycle_status,
+                    "scanner_name": result.scanner_name,
+                },
+            )
+
+    if integrity_failure:
+        raise HTTPException(status_code=503, detail="Quarantined evidence failed its integrity check.")
+    assert result is not None
     return {
         "artifact_id": str(artifact_id),
         "scan_outcome": result.outcome,
@@ -392,12 +429,15 @@ def download_evidence_artifact(
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> FileResponse:
     storage = _storage()
+    integrity_failure = False
+    path: Path | None = None
+
     with connection.transaction():
         artifact = connection.execute(
             """
             SELECT artifact.artifact_id, artifact.created_by, artifact.subject_entity_id,
                    artifact.lifecycle_status, artifact.original_filename,
-                   version.storage_object_key
+                   version.storage_object_key, version.sha256, version.file_size_bytes
               FROM evidence.evidence_artifact artifact
               JOIN evidence.artifact_version version USING (artifact_id)
              WHERE artifact.artifact_id = %s
@@ -431,15 +471,33 @@ def download_evidence_artifact(
                 detail="Evidence object is missing from private storage.",
             ) from exc
 
-        record_event(
-            connection,
-            event_type="evidence.artifact.downloaded",
-            aggregate_type="vehicle_unit",
-            aggregate_id=artifact["subject_entity_id"],
-            actor_id=UUID(actor.participant_id),
-            payload={"artifact_id": str(artifact_id)},
+        integrity_failure = not _file_integrity_matches(
+            path,
+            artifact["sha256"],
+            artifact["file_size_bytes"],
         )
+        if integrity_failure:
+            record_event(
+                connection,
+                event_type="evidence.artifact.integrity_check_failed",
+                aggregate_type="vehicle_unit",
+                aggregate_id=artifact["subject_entity_id"],
+                actor_id=UUID(actor.participant_id),
+                payload={"artifact_id": str(artifact_id), "stage": "download"},
+            )
+        else:
+            record_event(
+                connection,
+                event_type="evidence.artifact.downloaded",
+                aggregate_type="vehicle_unit",
+                aggregate_id=artifact["subject_entity_id"],
+                actor_id=UUID(actor.participant_id),
+                payload={"artifact_id": str(artifact_id)},
+            )
 
+    if integrity_failure:
+        raise HTTPException(status_code=503, detail="Evidence object failed its integrity check.")
+    assert path is not None
     return FileResponse(
         path,
         media_type="application/octet-stream",
