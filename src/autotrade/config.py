@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     jwt_jwks_url: str | None = None
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+    evidence_storage_root: str = "./var/evidence"
+    evidence_max_upload_bytes: int = Field(default=25 * 1024 * 1024, ge=1024, le=250 * 1024 * 1024)
+    evidence_scan_mode: Literal["disabled", "clamav"] = "disabled"
+    clamav_host: str = "127.0.0.1"
+    clamav_port: int = Field(default=3310, ge=1, le=65535)
+    clamav_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
     @model_validator(mode="after")
     def validate_auth_configuration(self) -> "Settings":
@@ -26,6 +32,8 @@ class Settings(BaseSettings):
             raise ValueError("DEV_JWT_SECRET must contain at least 32 characters.")
         if self.auth_mode == "oidc" and not self.jwt_jwks_url:
             raise ValueError("JWT_JWKS_URL is required when AUTH_MODE=oidc.")
+        if self.app_env == "production" and self.evidence_scan_mode != "clamav":
+            raise ValueError("Production requires EVIDENCE_SCAN_MODE=clamav.")
         return self
 
 
