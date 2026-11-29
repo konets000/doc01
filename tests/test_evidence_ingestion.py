@@ -5,6 +5,7 @@ import psycopg
 from autotrade.config import get_settings
 from autotrade.dev_actor import create_dev_actor
 from autotrade.evidence_scanner import ScanResult
+from autotrade.evidence_storage import LocalEvidenceStorage
 from autotrade.routes import evidence as evidence_routes
 
 
@@ -191,3 +192,48 @@ def test_evidence_upload_rejects_mime_spoofing(api_client):
         headers=_headers(submitter_token),
     )
     assert response.status_code == 415
+
+
+def test_download_rejects_object_bytes_that_do_not_match_recorded_checksum(api_client):
+    client = api_client
+    participant_id, token = _actor(f"Integrity test uploader {uuid4()}")
+    vehicle_id, assertion_id = _vehicle_with_claim(client, token)
+
+    uploaded = _upload(client, vehicle_id, assertion_id, token)
+    assert uploaded.status_code == 201, uploaded.text
+    artifact_id = uploaded.json()["artifact_id"]
+
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        row = connection.execute(
+            """
+            SELECT storage_object_key, sha256, file_size_bytes
+              FROM evidence.artifact_version
+             WHERE artifact_id = %s
+               AND version_number = 1
+            """,
+            (artifact_id,),
+        ).fetchone()
+    assert row is not None
+    storage = LocalEvidenceStorage(settings.evidence_storage_root)
+    object_path = storage.object_path(row[0])
+    object_path.write_bytes(b"%PDF-1.7\\ntampered after upload")
+
+    response = client.get(
+        f"/api/v1/evidence/{artifact_id}/download",
+        headers=_headers(token),
+    )
+    assert response.status_code == 503
+
+    with psycopg.connect(settings.database_url) as connection:
+        audit = connection.execute(
+            """
+            SELECT event_type
+              FROM events.domain_event
+             WHERE aggregate_id = %s
+               AND event_type = 'evidence.artifact.integrity_check_failed'
+            """,
+            (vehicle_id,),
+        ).fetchone()
+    assert audit is not None
+    assert audit[0] == "evidence.artifact.integrity_check_failed"
