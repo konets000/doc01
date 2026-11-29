@@ -27,19 +27,74 @@ def _intake(client, token: str, identifiers: list[dict]):
     )
 
 
-def _mark_assignment_verified(assignment_id, reviewer_id: str) -> None:
-    settings = get_settings()
-    with psycopg.connect(settings.database_url) as connection:
-        connection.execute(
-            """
-            UPDATE identity.vehicle_identifier_assignment
-               SET verification_status = 'verified',
-                   verified_by = %s,
-                   verified_at = %s
-             WHERE assignment_id = %s
-            """,
-            (reviewer_id, datetime.now(timezone.utc), assignment_id),
-        )
+def _verify_identifier(
+    client,
+    vehicle_id: str,
+    submitter_token: str,
+    reviewer_token: str,
+    identifier_type: str,
+    value: str,
+) -> str:
+    predicate = {
+        "vin": "vehicle.vin",
+        "chassis_number": "vehicle.chassis_number",
+        "registration_plate": "vehicle.registration_number",
+        "engine_number": "vehicle.engine_number",
+    }[identifier_type]
+    claim = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/claims",
+        json={
+            "predicate_code": predicate,
+            "value": value,
+            "source_display_name": "Identifier verification evidence",
+        },
+        headers=_headers(submitter_token),
+    )
+    assert claim.status_code == 201, claim.text
+    assertion_id = claim.json()["assertion_id"]
+
+    uploaded = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/assertions/{assertion_id}/evidence",
+        data={
+            "title": "Identifier confirmation document",
+            "artifact_type": "document",
+            "confidentiality": "restricted",
+        },
+        files={
+            "file": (
+                "identifier-confirmation.pdf",
+                b"%PDF-1.7\\nDOC01 identifier proof\\n",
+                "application/pdf",
+            )
+        },
+        headers=_headers(submitter_token),
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    assert uploaded.json()["lifecycle_status"] == "available"
+
+    reviewed = client.post(
+        f"/api/v1/assertions/{assertion_id}/verify",
+        json={
+            "outcome": "confirmed",
+            "notes": "The attached document confirms this physical vehicle identifier.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert reviewed.status_code == 200, reviewed.text
+
+    assignment_id = _assignment_id(vehicle_id, identifier_type, "".join(
+        character for character in value.upper() if character.isalnum()
+    ))
+    identifier_review = client.post(
+        f"/api/v1/vehicle-identifiers/{assignment_id}/verify",
+        json={
+            "evidence_assertion_id": assertion_id,
+            "notes": "The verified assertion matches the submitted identifier assignment.",
+        },
+        headers=_headers(reviewer_token),
+    )
+    assert identifier_review.status_code == 200, identifier_review.text
+    return assignment_id
 
 
 def _assignment_id(vehicle_id: str, identifier_type: str, normalized_value: str):
@@ -114,7 +169,7 @@ def test_vehicle_intake_creates_provisional_identity_when_no_candidate_exists(ap
 def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reason(api_client):
     client = api_client
     _, submitter_token = _actor(f"Verified VIN submitter {uuid4()}")
-    reviewer_id, _ = _actor(f"Identity reviewer {uuid4()}", ["platform:verify"])
+    _, reviewer_token = _actor(f"Identity reviewer {uuid4()}", ["platform:verify"])
 
     first = _intake(
         client,
@@ -130,8 +185,9 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
     assert first.status_code == 201, first.text
     first_body = first.json()
     vehicle_id = first_body["vehicle_id"]
-    assignment_id = _assignment_id(vehicle_id, "vin", "JTDBR32E720123456")
-    _mark_assignment_verified(assignment_id, reviewer_id)
+    _verify_identifier(
+        client, vehicle_id, submitter_token, reviewer_token, "vin", "JTDBR32E720123456"
+    )
 
     second = _intake(
         client,
@@ -150,7 +206,7 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
     assert second_body["case_status"] == "resolved_match"
     assert second_body["vehicle_id"] == vehicle_id
 
-    reviewer_headers = _headers(_actor(f"Review reader {uuid4()}", ["platform:verify"])[1])
+    reviewer_headers = _headers(reviewer_token)
     detail = client.get(
         f"/api/v1/vehicle-resolution-cases/{second_body['resolution_case_id']}",
         headers=reviewer_headers,
@@ -224,7 +280,7 @@ def test_unverified_identifier_match_requires_platform_review(api_client):
 def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api_client):
     client = api_client
     _, submitter_token = _actor(f"Conflict intake submitter {uuid4()}")
-    reviewer_id, reviewer_token = _actor(f"Conflict reviewer {uuid4()}", ["platform:verify"])
+    _, reviewer_token = _actor(f"Conflict reviewer {uuid4()}", ["platform:verify"])
 
     first = _intake(
         client,
@@ -239,9 +295,8 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     )
     assert first.status_code == 201, first.text
     vehicle_a = first.json()["vehicle_id"]
-    _mark_assignment_verified(
-        _assignment_id(vehicle_a, "vin", "1HGCM82633A004352"),
-        reviewer_id,
+    _verify_identifier(
+        client, vehicle_a, submitter_token, reviewer_token, "vin", "1HGCM82633A004352"
     )
 
     second = _intake(
@@ -257,9 +312,8 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     )
     assert second.status_code == 201, second.text
     vehicle_b = second.json()["vehicle_id"]
-    _mark_assignment_verified(
-        _assignment_id(vehicle_b, "chassis_number", "CHASSIS2026A001"),
-        reviewer_id,
+    _verify_identifier(
+        client, vehicle_b, submitter_token, reviewer_token, "chassis_number", "CHASSIS2026A001"
     )
 
     conflict = _intake(
