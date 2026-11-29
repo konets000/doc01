@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
-import re
 from typing import Any
 from unicodedata import normalize
 from uuid import UUID, uuid4
