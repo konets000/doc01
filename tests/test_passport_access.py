@@ -43,7 +43,7 @@ def _claim(client, vehicle_id: str, token: str, predicate: str, value, source: s
 def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_client):
     client = api_client
     contributor_id, contributor_token = _actor(f"Contributor {uuid4()}")
-    _, other_token = _actor(f"Other contributor {uuid4()}")
+    other_id, _ = _actor(f"Other contributor {uuid4()}")
     vehicle_id = _vehicle(client, contributor_token)
 
     own_mileage = _claim(
@@ -53,9 +53,32 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
         client, vehicle_id, contributor_token,
         "vehicle.registration_number", "ABCD12", "Private registration declaration"
     )
-    other_claim = _claim(
-        client, vehicle_id, other_token, "vehicle.exterior_color", "blue", "Other person's observation"
-    )
+    # Simulate an imported third-party assertion: it belongs to the same vehicle,
+    # but the contributor is not authorized to create or read it.
+    settings = get_settings()
+    with psycopg.connect(settings.database_url) as connection:
+        source_id = connection.execute(
+            """
+            INSERT INTO evidence.source (source_type, display_name, source_entity_id)
+            VALUES ('participant_statement', 'Other participant observation', %s)
+            RETURNING source_id
+            """,
+            (other_id,),
+        ).fetchone()[0]
+        other_claim = connection.execute(
+            """
+            INSERT INTO evidence.assertion
+                (subject_entity_id, predicate_code, value_json, source_id,
+                 epistemic_status, valid_during, recorded_during, created_by)
+            VALUES (
+                %s, 'vehicle.exterior_color', to_jsonb(%s::TEXT), %s,
+                'claimed', tstzrange(clock_timestamp(), NULL, '[)'),
+                tstzrange(clock_timestamp(), NULL, '[)'), %s
+            )
+            RETURNING assertion_id
+            """,
+            (vehicle_id, "blue", source_id, other_id),
+        ).fetchone()[0]
 
     # Only a current contributor grant permits the submitter's limited passport view.
     passport = client.get(
@@ -78,7 +101,6 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
     registration = next(row for row in assertions if row["predicate_code"] == "vehicle.registration_number")
     assert registration["value_json"] is None
 
-    settings = get_settings()
     with psycopg.connect(settings.database_url) as connection:
         grant = connection.execute(
             """
