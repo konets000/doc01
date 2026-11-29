@@ -101,25 +101,25 @@ def resolve_vehicle_passport_access(
 
     position = connection.execute(
         """
-        SELECT position.participant_id
-          FROM inventory.inventory_position position
+        SELECT inv_position.participant_id
+          FROM inventory.inventory_position inv_position
           JOIN ownership.selling_authorization authz
-            ON authz.authorization_id = position.authorization_id
-           AND authz.vehicle_id = position.vehicle_id
-         WHERE position.vehicle_id = %s
-           AND position.position_status = 'open'
+            ON authz.authorization_id = inv_position.authorization_id
+           AND authz.vehicle_id = inv_position.vehicle_id
+         WHERE inv_position.vehicle_id = %s
+           AND inv_position.position_status = 'open'
            AND authz.authorization_status = 'active'
            AND authz.permissions @> ARRAY['advertise']::TEXT[]
            AND authz.valid_during @> clock_timestamp()
            AND EXISTS (
                SELECT 1
                  FROM inventory.availability_period availability
-                WHERE availability.inventory_position_id = position.entity_id
+                WHERE availability.inventory_position_id = inv_position.entity_id
                   AND availability.availability_status = 'available'
                   AND availability.valid_during @> clock_timestamp()
            )
            AND (
-                position.participant_id = %s
+                inv_position.participant_id = %s
                 OR EXISTS (
                     SELECT 1
                       FROM participants.organization_membership membership
@@ -127,7 +127,7 @@ def resolve_vehicle_passport_access(
                         ON grant_record.participant_id = membership.person_id
                        AND grant_record.scope_type = 'organization'
                        AND grant_record.scope_id = membership.organization_id
-                     WHERE membership.organization_id = position.participant_id
+                     WHERE membership.organization_id = inv_position.participant_id
                        AND membership.person_id = %s
                        AND membership.membership_status = 'active'
                        AND membership.valid_during @> clock_timestamp()
@@ -136,7 +136,7 @@ def resolve_vehicle_passport_access(
                        AND grant_record.valid_during @> clock_timestamp()
                 )
            )
-         ORDER BY position.opened_at DESC
+         ORDER BY inv_position.opened_at DESC
          LIMIT 1
         """,
         (vehicle_id, actor.participant_id, actor.participant_id),
