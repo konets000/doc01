@@ -28,6 +28,15 @@ CREATE TABLE participants.organization_membership_invitation (
     CHECK ((invitation_status <> 'revoked') OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL))
 );
 
+ALTER TABLE participants.organization_membership_invitation
+    ADD CONSTRAINT pending_membership_invitation_nonoverlap
+    EXCLUDE USING gist (
+        organization_id WITH =,
+        invited_person_id WITH =,
+        valid_during WITH &&
+    )
+    WHERE (invitation_status = 'pending');
+
 CREATE INDEX membership_invitation_person_status_idx
     ON participants.organization_membership_invitation (invited_person_id, invitation_status, created_at DESC);
 CREATE INDEX membership_invitation_org_status_idx
@@ -228,3 +237,26 @@ CREATE TRIGGER role_grant_scope_check
     BEFORE INSERT OR UPDATE OF participant_id, role_code, scope_type, scope_id, valid_during
     ON participants.role_grant
     FOR EACH ROW EXECUTE FUNCTION participants.validate_role_grant_scope();
+
+
+CREATE FUNCTION participants.revoke_membership_role_grants() RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.membership_status = 'active' AND NEW.membership_status = 'revoked' THEN
+        UPDATE participants.role_grant
+           SET revoked_at = NEW.revoked_at,
+               revoked_by = NEW.revoked_by,
+               revocation_reason = NEW.revocation_reason
+         WHERE participant_id = NEW.person_id
+           AND scope_type = 'organization'
+           AND scope_id = NEW.organization_id
+           AND revoked_at IS NULL;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER membership_revocation_revoke_grants
+    AFTER UPDATE OF membership_status ON participants.organization_membership
+    FOR EACH ROW EXECUTE FUNCTION participants.revoke_membership_role_grants();
