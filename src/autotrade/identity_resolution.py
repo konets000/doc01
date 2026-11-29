@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from psycopg import Connection
+from psycopg.errors import CheckViolation
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
@@ -1032,6 +1033,26 @@ def merge_vehicle_identities(
         if case["case_status"] in {"resolved_match", "resolved_new", "closed"}:
             raise HTTPException(status_code=409, detail="This vehicle resolution case is already closed.")
 
+        canonical_lock_rows = connection.execute(
+            """
+            SELECT identity.resolve_canonical_vehicle_id(%s) AS redirected_group,
+                   identity.resolve_canonical_vehicle_id(%s) AS canonical_group
+            """,
+            (redirected_vehicle_id, canonical_vehicle_id),
+        ).fetchone()
+        advisory_lock_ids = sorted(
+            {
+                canonical_lock_rows["redirected_group"],
+                canonical_lock_rows["canonical_group"],
+            },
+            key=str,
+        )
+        for canonical_lock_id in advisory_lock_ids:
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s::TEXT, 0))",
+                (str(canonical_lock_id),),
+            )
+
         lock_ids = sorted([redirected_vehicle_id, canonical_vehicle_id], key=str)
         for vehicle_id in lock_ids:
             connection.execute(
@@ -1082,22 +1103,31 @@ def merge_vehicle_identities(
             """,
             (canonical_vehicle_id, case_id),
         )
-        connection.execute(
-            """
-            INSERT INTO identity.vehicle_redirect
-                (redirected_vehicle_id, canonical_vehicle_id, decision_id,
-                 rationale, redirected_by, redirected_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (
-                redirected_vehicle_id,
-                canonical_vehicle_id,
-                decision_id,
-                rationale,
-                actor.participant_id,
-                now,
-            ),
-        )
+        try:
+            connection.execute(
+                """
+                INSERT INTO identity.vehicle_redirect
+                    (redirected_vehicle_id, canonical_vehicle_id, decision_id,
+                     rationale, redirected_by, redirected_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    redirected_vehicle_id,
+                    canonical_vehicle_id,
+                    decision_id,
+                    rationale,
+                    actor.participant_id,
+                    now,
+                ),
+            )
+        except CheckViolation as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The vehicle merge conflicts with an active exclusive selling mandate "
+                    "or another identity integrity rule."
+                ),
+            ) from exc
         connection.execute(
             """
             UPDATE identity.resolution_case
