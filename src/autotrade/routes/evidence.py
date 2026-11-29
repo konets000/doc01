@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -74,8 +75,6 @@ async def _write_upload_to_quarantine(
                 digest.update(chunk)
                 destination.write(chunk)
             destination.flush()
-            import os
-
             os.fsync(destination.fileno())
 
         if byte_count == 0:
