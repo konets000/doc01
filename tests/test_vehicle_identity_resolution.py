@@ -178,7 +178,7 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
             {
                 "identifier_type": "vin",
                 "issuing_authority": "Manufacturer",
-                "value": "JTDBR32E720123456",
+                "value": "WVWZZZ1JZXW000001",
             }
         ],
     )
@@ -186,7 +186,7 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
     first_body = first.json()
     vehicle_id = first_body["vehicle_id"]
     assignment_id = _verify_identifier(
-        client, vehicle_id, submitter_token, reviewer_token, "vin", "JTDBR32E720123456"
+        client, vehicle_id, submitter_token, reviewer_token, "vin", "WVWZZZ1JZXW000001"
     )
 
     # Verified identifier provenance cannot be rewritten after approval.
