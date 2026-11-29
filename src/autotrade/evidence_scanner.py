@@ -31,7 +31,7 @@ class ClamAVScanner:
                 timeout=self.timeout_seconds,
             ) as connection:
                 connection.settimeout(self.timeout_seconds)
-                connection.sendall(b"zINSTREAM\\0")
+                connection.sendall(b"zINSTREAM\0")
                 with path.open("rb") as source:
                     while chunk := source.read(64 * 1024):
                         connection.sendall(struct.pack("!I", len(chunk)))
@@ -72,9 +72,9 @@ class ClamAVScanner:
             if not chunk:
                 break
             response.extend(chunk)
-            if b"\\0" in chunk:
+            if b"\0" in chunk:
                 break
-        return bytes(response).split(b"\\0", 1)[0]
+        return bytes(response).split(b"\0", 1)[0]
 
 
 def scan_evidence_file(path: Path, settings: Settings) -> ScanResult | None:
