@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
+import psycopg
 
 from autotrade.config import get_settings
 from autotrade.dev_actor import create_dev_actor
