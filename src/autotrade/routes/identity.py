@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg import Connection
+from psycopg.errors import ExclusionViolation
 
 from autotrade.auth import Actor, get_current_actor, require_role
 from autotrade.db import get_connection
@@ -305,17 +306,23 @@ def verify_vehicle_identifier(
             "SELECT set_config('doc01.status_reason', %s, true)",
             (body.notes,),
         )
-        connection.execute(
-            """
-            UPDATE identity.vehicle_identifier_assignment
-               SET verification_status = 'verified',
-                   verified_by = %s,
-                   verified_at = %s,
-                   evidence_assertion_id = %s
-             WHERE assignment_id = %s
-            """,
-            (actor.participant_id, now, body.evidence_assertion_id, assignment_id),
-        )
+        try:
+            connection.execute(
+                """
+                UPDATE identity.vehicle_identifier_assignment
+                   SET verification_status = 'verified',
+                       verified_by = %s,
+                       verified_at = %s,
+                       evidence_assertion_id = %s
+                 WHERE assignment_id = %s
+                """,
+                (actor.participant_id, now, body.evidence_assertion_id, assignment_id),
+            )
+        except ExclusionViolation as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="This exact identifier is already verified against another active vehicle assignment.",
+            ) from exc
 
         record_event(
             connection,
