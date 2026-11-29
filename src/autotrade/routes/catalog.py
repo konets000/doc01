@@ -7,7 +7,7 @@ from psycopg import Connection
 from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.types.range import Range
 
-from autotrade.auth import Actor, get_current_actor
+from autotrade.auth import Actor, require_role
 from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.schemas import (
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/catalog", tags=["catalog"])
 @router.post("/manufacturers", status_code=status.HTTP_201_CREATED)
 def create_manufacturer(
     body: ManufacturerCreate,
-    actor: Annotated[Actor, Depends(get_current_actor)],
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     entity_id = uuid4()
@@ -79,7 +79,7 @@ def list_manufacturers(
 @router.post("/brands", status_code=status.HTTP_201_CREATED)
 def create_brand(
     body: BrandCreate,
-    actor: Annotated[Actor, Depends(get_current_actor)],
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     entity_id = uuid4()
@@ -125,7 +125,7 @@ def create_brand(
 @router.post("/vehicle-concepts", status_code=status.HTTP_201_CREATED)
 def create_vehicle_concept(
     body: VehicleConceptCreate,
-    actor: Annotated[Actor, Depends(get_current_actor)],
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     entity_id = uuid4()
@@ -183,7 +183,7 @@ def list_vehicle_concepts(
 def create_generation(
     concept_id: UUID,
     body: GenerationCreate,
-    actor: Annotated[Actor, Depends(get_current_actor)],
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     entity_id = uuid4()
@@ -228,7 +228,7 @@ def create_generation(
 def create_specification(
     generation_id: UUID,
     body: SpecificationCreate,
-    actor: Annotated[Actor, Depends(get_current_actor)],
+    actor: Annotated[Actor, Depends(require_role("platform:catalog_admin"))],
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     entity_id = uuid4()
