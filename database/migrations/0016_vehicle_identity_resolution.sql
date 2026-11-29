@@ -197,3 +197,20 @@ AS $$
         requested_vehicle_id
     )
 $$;
+
+
+CREATE TABLE identity.resolution_case_event (
+    resolution_case_event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    resolution_case_id UUID NOT NULL REFERENCES identity.resolution_case(resolution_case_id),
+    event_type TEXT NOT NULL,
+    actor_id UUID REFERENCES participants.participant(entity_id),
+    payload JSONB NOT NULL DEFAULT '{}'::JSONB
+        CHECK (jsonb_typeof(payload) = 'object'),
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX resolution_case_event_time_idx
+    ON identity.resolution_case_event (resolution_case_id, recorded_at DESC);
+
+CREATE TRIGGER resolution_case_event_immutable
+    BEFORE UPDATE OR DELETE ON identity.resolution_case_event
+    FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
