@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
+import re
 from typing import Any
 from unicodedata import normalize
 from uuid import UUID, uuid4
@@ -67,8 +68,10 @@ def normalize_identifier(
         raise ValueError("Identifier value contains no usable characters.")
 
     if identifier_type == "vin":
-        if len(normalized_value) != 17 or any(character in "IOQ" for character in normalized_value):
-            raise ValueError("A VIN must contain 17 alphanumeric characters and cannot contain I, O or Q.")
+        if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", normalized_value):
+            raise ValueError(
+                "A VIN must contain 17 ASCII letters or digits and cannot contain I, O or Q."
+            )
     elif identifier_type == "registration_plate":
         if jurisdiction_id is None:
             raise ValueError("A registration plate must include its jurisdiction.")
