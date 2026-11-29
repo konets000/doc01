@@ -122,10 +122,17 @@ CREATE TRIGGER verification_evidence_immutable
 
 CREATE FUNCTION evidence.require_clean_evidence_for_verified_assertion() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
+DECLARE
+    must_validate BOOLEAN;
 BEGIN
-    IF NEW.epistemic_status = 'verified'
-       AND (TG_OP = 'INSERT' OR OLD.epistemic_status IS DISTINCT FROM NEW.epistemic_status)
-       AND NOT EXISTS (
+    IF TG_OP = 'INSERT' THEN
+        must_validate := NEW.epistemic_status = 'verified';
+    ELSE
+        must_validate := NEW.epistemic_status = 'verified'
+            AND OLD.epistemic_status IS DISTINCT FROM NEW.epistemic_status;
+    END IF;
+
+    IF must_validate AND NOT EXISTS (
            SELECT 1
              FROM evidence.assertion_evidence link
              JOIN evidence.evidence_artifact artifact
