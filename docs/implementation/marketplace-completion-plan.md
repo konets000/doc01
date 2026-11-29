@@ -1,13 +1,15 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Current baseline:** `main` at `86aa9805a8645b8f63d9214ed3ff2ff41420fc8e`  
+**Current baseline:** `main` at `918f4f87cb498c77e5671a2f0dce0928db119f2f`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
 This plan turns the current foundation into an operational marketplace. It deliberately avoids estimating calendar time before the work is decomposed, staffed and measured.
 
 ## Delivery log — 29 November 2026
+
+- **WP-00 migration-upgrade slice merged in PR #42:** `apply_migrations` can stop at an exact prior migration; isolated PostgreSQL integration coverage builds schema 0020, upgrades to 0021, verifies lock-gate functions, checks idempotent reruns and rejects changed historical checksums.
 
 - **WP-01 initial slice merged:** database-backed platform roles, organization memberships, invitations, acceptance, scoped grants and revocation; seller mandates require immutable principal consent.
 - **WP-02 initial slice merged:** current relationship-based vehicle-passport policy, privacy projections, revocable contributor grants and access audit events.
@@ -27,7 +29,7 @@ The current main branch includes initial implementation slices from WP-01 throug
 
 | Package | Delivered in main | Remaining emphasis |
 |---|---|---|
-| WP-00 | Existing CI runs Ruff, migrations and PostgreSQL tests | Migration upgrade tests, API conventions, focused tests, security checks and release discipline |
+| WP-00 | PR #42: CI tests migration-from-empty plus isolated upgrade 0020→0021, checksum immutability and idempotency | Broader upgrade matrices/populated-data cases, API conventions, focused tests, security checks and release discipline |
 | WP-01 | PR #20: memberships, invitations, scoped grants, revocation, principal mandate consent | Production bootstrap/recovery, organization representation, notification delivery, residual separation-of-duties coverage |
 | WP-02 | PR #21: current relationship-based passport policy, privacy projections, contributor grants and access audit | Public listing disclosure projection, professional resource scopes and expanded policy tests |
 | WP-03 | PR #22: quarantine-first assertion-bound upload, integrity, ClamAV scanning and evidence-backed verification | Production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
@@ -40,7 +42,7 @@ The current main branch includes initial implementation slices from WP-01 throug
 
 ## Recommended immediate execution sequence
 
-1. **WP-00:** establish migration-upgrade coverage, API conventions and focused authorization/concurrency tests. Keep this bounded; do not turn it into a tooling project.
+1. **WP-00:** broaden the new 0020→0021 upgrade test across supported schema baselines and representative populated data; add API conventions and focused authorization/concurrency tests. Keep this bounded; do not turn it into a tooling project.
 2. **WP-05:** implement the staged provider import/reconciliation workflow specified by ADR-0006. Canonical write authorization and the initial read surface are already merged; select the first source only after checking coverage, licensing and permitted use.
 3. **WP-06:** activation and identity-merge enforcement for ADR-0007 are implemented in migrations 0019–0020; migration 0021 adds a shared/exclusive identity-map gate to serialize activation and merges against each other. Next, implement lifecycle reconciliation, duplicate-position policy and transaction-owned reserved/sold transitions. The position/availability state machine, mandate-revocation propagation and append-only inventory cost ledger are already merged; commercial eligibility checks current authority synchronously.
 4. **WP-07:** implement durable outbox/worker semantics and production operational controls before public traffic or external side effects.
