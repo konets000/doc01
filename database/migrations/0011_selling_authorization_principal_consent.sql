@@ -78,8 +78,13 @@ CREATE TRIGGER selling_authorization_consent_immutable
 CREATE FUNCTION ownership.require_principal_consent_for_activation() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.authorization_status IS NOT DISTINCT FROM NEW.authorization_status THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+
     IF NEW.authorization_status = 'active'
-       AND (TG_OP = 'INSERT' OR OLD.authorization_status IS DISTINCT FROM NEW.authorization_status)
        AND NOT EXISTS (
             SELECT 1
               FROM ownership.selling_authorization_consent consent
