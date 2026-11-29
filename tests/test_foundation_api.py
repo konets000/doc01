@@ -477,6 +477,65 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         assert str(authorization_history[0]) == reviewer_id
         assert authorization_history[1] == "Principal and agent mandate verified."
 
+        revoked_authorization_history = connection.execute(
+            """
+            SELECT changed_by, change_reason
+              FROM ownership.selling_authorization_status_history
+             WHERE authorization_id = %s AND new_status = 'revoked'
+            """,
+            (authorization_id,),
+        ).fetchone()
+        assert revoked_authorization_history is not None
+        assert str(revoked_authorization_history[0]) == principal_id
+        assert revoked_authorization_history[1] == "Principal withdraws this selling mandate."
+
+        position_history = connection.execute(
+            """
+            SELECT previous_status, new_status, changed_by, change_reason
+              FROM inventory.position_status_history
+             WHERE inventory_position_id = %s
+             ORDER BY recorded_at
+            """,
+            (position_id,),
+        ).fetchall()
+        assert [(row[0], row[1]) for row in position_history] == [
+            ("open", "suspended"),
+            ("suspended", "open"),
+            ("open", "suspended"),
+        ]
+        assert str(position_history[-1][2]) == principal_id
+        assert position_history[-1][3] == "Principal withdraws this selling mandate."
+
+        availability_history = connection.execute(
+            """
+            SELECT previous_status, new_status
+              FROM inventory.availability_transition_history
+             WHERE inventory_position_id = %s
+             ORDER BY recorded_at
+            """,
+            (position_id,),
+        ).fetchall()
+        assert [(row[0], row[1]) for row in availability_history] == [
+            ("available", "temporarily_unavailable"),
+            ("temporarily_unavailable", "available"),
+            ("available", "temporarily_unavailable"),
+        ]
+
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE inventory.position_status_history
+                       SET change_reason = 'tampered'
+                     WHERE inventory_position_id = %s
+                    """,
+                    (position_id,),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Inventory position transition history must be immutable.")
+
         try:
             with connection.transaction():
                 connection.execute(
