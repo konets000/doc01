@@ -25,7 +25,10 @@ CREATE TABLE participants.organization_membership_invitation (
     ]::TEXT[]),
     CHECK (core.is_valid_tstzrange(valid_during)),
     CHECK ((invitation_status <> 'accepted') OR accepted_at IS NOT NULL),
-    CHECK ((invitation_status <> 'revoked') OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL))
+    CHECK ((invitation_status <> 'revoked') OR (
+        revoked_at IS NOT NULL AND revoked_by IS NOT NULL
+        AND revocation_reason IS NOT NULL AND length(trim(revocation_reason)) >= 12
+    ))
 );
 
 ALTER TABLE participants.organization_membership_invitation
