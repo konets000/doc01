@@ -103,7 +103,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
                    revocation_reason = %s
              WHERE access_grant_id = %s
             """,
-            (now, contributor_id, "Contributor access is no longer required.", grant["access_grant_id"]),
+            (now, contributor_id, "Contributor access is no longer required.", grant[0]),
         )
 
         events = connection.execute(
@@ -119,7 +119,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
             """,
             (vehicle_id,),
         ).fetchall()
-        event_types = {row["event_type"] for row in events}
+        event_types = {row[0] for row in events}
         assert "identity.vehicle_access_grant.created" in event_types
         assert "identity.vehicle_access_grant.revoked" in event_types
         assert "vehicle.passport.accessed" in event_types
