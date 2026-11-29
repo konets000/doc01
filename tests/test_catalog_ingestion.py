@@ -94,6 +94,16 @@ def test_catalog_provider_policy_gates_imports_and_records_are_immutable(api_cli
     assert replayed_job.json()["import_job_id"] == job_id
     assert replayed_job.json()["replayed"] is True
 
+    conflicting_replay = client.post(
+        f"/api/v1/catalog/providers/{provider_id}/import-jobs",
+        json={
+            "idempotency_key": job_payload["idempotency_key"],
+            "requested_scope": {"market": "CL", "limit": 11},
+        },
+        headers=_headers(steward_token),
+    )
+    assert conflicting_replay.status_code == 409
+
     started = client.post(
         f"/api/v1/catalog/import-jobs/{job_id}/start",
         headers=_headers(steward_token),
