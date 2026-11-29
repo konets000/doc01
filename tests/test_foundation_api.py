@@ -20,15 +20,29 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     seller_id, seller_token = _actor(f"Seller {uuid4()}")
     principal_id, principal_token = _actor(f"Principal {uuid4()}")
     reviewer_id, reviewer_token = _actor(f"Reviewer {uuid4()}", ["platform:verify"])
+    _, catalog_steward_token = _actor(
+        f"Catalog steward {uuid4()}", ["platform:catalog_admin"]
+    )
     _, outsider_token = _actor(f"Outsider {uuid4()}")
 
     jurisdictions = client.get("/api/v1/reference/jurisdictions").json()
     chile = next(row for row in jurisdictions if row["country_code"] == "CL")
 
+    manufacturer_payload = {
+        "legal_name": f"Test Motor Company {uuid4()}",
+        "country_of_origin": "JP",
+    }
+    denied_catalog_write = client.post(
+        "/api/v1/catalog/manufacturers",
+        json=manufacturer_payload,
+        headers=_headers(seller_token),
+    )
+    assert denied_catalog_write.status_code == 403, denied_catalog_write.text
+
     manufacturer = client.post(
         "/api/v1/catalog/manufacturers",
-        json={"legal_name": f"Test Motor Company {uuid4()}", "country_of_origin": "JP"},
-        headers=_headers(seller_token),
+        json=manufacturer_payload,
+        headers=_headers(catalog_steward_token),
     )
     assert manufacturer.status_code == 201, manufacturer.text
     manufacturer_id = manufacturer.json()["manufacturer_id"]
@@ -40,7 +54,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             "manufacturer_id": manufacturer_id,
             "relationship_type": "manufactured_by",
         },
-        headers=_headers(seller_token),
+        headers=_headers(catalog_steward_token),
     )
     assert brand.status_code == 201, brand.text
 
@@ -51,7 +65,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             "concept_name": "Example Sedan",
             "vehicle_category": "sedan",
         },
-        headers=_headers(seller_token),
+        headers=_headers(catalog_steward_token),
     )
     assert concept.status_code == 201, concept.text
 
@@ -63,7 +77,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             "first_model_year": 2020,
             "last_model_year": 2025,
         },
-        headers=_headers(seller_token),
+        headers=_headers(catalog_steward_token),
     )
     assert generation.status_code == 201, generation.text
 
@@ -75,7 +89,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
             "variant_code": "2.0",
             "display_name": "Example Sedan 2.0 — Chile 2022",
         },
-        headers=_headers(seller_token),
+        headers=_headers(catalog_steward_token),
     )
     assert specification.status_code == 201, specification.text
 
