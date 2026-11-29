@@ -214,3 +214,19 @@ CREATE INDEX resolution_case_event_time_idx
 CREATE TRIGGER resolution_case_event_immutable
     BEFORE UPDATE OR DELETE ON identity.resolution_case_event
     FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
+
+
+CREATE FUNCTION identity.vehicle_alias_ids(target_vehicle_id UUID)
+RETURNS UUID[]
+LANGUAGE SQL
+STABLE
+AS $$
+    SELECT COALESCE(array_agg(alias.vehicle_id ORDER BY alias.vehicle_id), ARRAY[]::UUID[])
+      FROM (
+          SELECT target_vehicle_id AS vehicle_id
+          UNION
+          SELECT redirect.redirected_vehicle_id
+            FROM identity.vehicle_redirect redirect
+           WHERE redirect.canonical_vehicle_id = target_vehicle_id
+      ) alias
+$$;
