@@ -386,6 +386,17 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
     assert canonical.json()["canonical_vehicle_id"] == vehicle_a
     assert set(canonical.json()["canonical_alias_ids"]) == {vehicle_a, vehicle_b}
 
+    with psycopg.connect(get_settings().database_url) as connection:
+        resolved_ids = connection.execute(
+            """
+            SELECT identity.resolve_canonical_vehicle_id(%s),
+                   identity.resolve_canonical_vehicle_id(%s)
+            """,
+            (vehicle_a, vehicle_b),
+        ).fetchone()
+    assert str(resolved_ids[0]) == vehicle_a
+    assert str(resolved_ids[1]) == vehicle_a
+
     passport = client.get(
         f"/api/v1/vehicles/{vehicle_b}/passport",
         headers=_headers(reviewer_token),
