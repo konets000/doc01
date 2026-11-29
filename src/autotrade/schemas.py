@@ -1,0 +1,139 @@
+from datetime import datetime, timezone
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+
+
+def _check_aware_range(start: datetime, end: datetime | None) -> None:
+    if start.tzinfo is None or start.utcoffset() is None:
+        raise ValueError("Timestamps must include a timezone.")
+    if end is not None:
+        if end.tzinfo is None or end.utcoffset() is None:
+            raise ValueError("Timestamps must include a timezone.")
+        if end <= start:
+            raise ValueError("The range end must be later than its start.")
+
+
+class APIModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ManufacturerCreate(APIModel):
+    legal_name: str = Field(min_length=1, max_length=180)
+    country_of_origin: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    website_url: HttpUrl | None = None
+
+
+class BrandCreate(APIModel):
+    brand_name: str = Field(min_length=1, max_length=120)
+    manufacturer_id: UUID | None = None
+    relationship_type: Literal["owned_by", "manufactured_by", "licensed_to", "distributed_by"] = (
+        "manufactured_by"
+    )
+
+
+class VehicleConceptCreate(APIModel):
+    brand_id: UUID
+    concept_name: str = Field(min_length=1, max_length=160)
+    vehicle_category: str = Field(min_length=1, max_length=80)
+
+
+class GenerationCreate(APIModel):
+    generation_code: str = Field(min_length=1, max_length=80)
+    generation_name: str | None = Field(default=None, max_length=160)
+    first_model_year: int | None = Field(default=None, ge=1886, le=2200)
+    last_model_year: int | None = Field(default=None, ge=1886, le=2200)
+
+    @model_validator(mode="after")
+    def validate_years(self) -> "GenerationCreate":
+        if (
+            self.first_model_year is not None
+            and self.last_model_year is not None
+            and self.first_model_year > self.last_model_year
+        ):
+            raise ValueError("first_model_year cannot exceed last_model_year.")
+        return self
+
+
+class SpecificationCreate(APIModel):
+    jurisdiction_id: UUID
+    model_year: int = Field(ge=1886, le=2200)
+    variant_code: str = Field(default="standard", min_length=1, max_length=80)
+    display_name: str = Field(min_length=1, max_length=180)
+
+
+class VehicleIntake(APIModel):
+    input_channel: Literal["manual", "dealer_feed", "registry", "marketplace", "inspection", "import", "other"] = "manual"
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
+    specification_id: UUID | None = None
+
+
+class IdentifierCreate(APIModel):
+    identifier_type: Literal["vin", "chassis_number", "registration_plate", "engine_number", "provider_id", "other"]
+    issuing_authority: str = Field(min_length=1, max_length=160)
+    jurisdiction_id: UUID | None = None
+    value: str = Field(min_length=1, max_length=160)
+    valid_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    valid_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "IdentifierCreate":
+        _check_aware_range(self.valid_from, self.valid_until)
+        return self
+
+
+class ClaimCreate(APIModel):
+    predicate_code: str = Field(min_length=1, max_length=120)
+    value: Any
+    unit_code: str | None = Field(default=None, max_length=24)
+    source_display_name: str = Field(default="Participant statement", min_length=1, max_length=180)
+    valid_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    valid_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_claim(self) -> "ClaimCreate":
+        _check_aware_range(self.valid_from, self.valid_until)
+        if self.value is None:
+            raise ValueError("A claim must contain a non-null value.")
+        return self
+
+
+class AssertionVerification(APIModel):
+    outcome: Literal["confirmed", "not_confirmed", "inconclusive"]
+    notes: str = Field(min_length=12, max_length=2000)
+
+
+class SellingAuthorizationCreate(APIModel):
+    principal_party_id: UUID
+    permissions: list[Literal["advertise", "negotiate", "accept_offer", "sign_agreement", "manage_handover"]]
+    exclusive: bool = False
+    valid_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    valid_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_authorization(self) -> "SellingAuthorizationCreate":
+        _check_aware_range(self.valid_from, self.valid_until)
+        if not self.permissions:
+            raise ValueError("At least one permission is required.")
+        if len(set(self.permissions)) != len(self.permissions):
+            raise ValueError("Permissions must not contain duplicates.")
+        return self
+
+
+class SellingAuthorizationActivate(APIModel):
+    evidence_assertion_id: UUID
+    review_note: str = Field(min_length=12, max_length=2000)
+
+
+class InventoryPositionCreate(APIModel):
+    vehicle_id: UUID
+    authorization_id: UUID
+    position_type: Literal["dealer_stock", "consignment", "brokerage", "private_sale", "wholesale"]
+    available_from: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @model_validator(mode="after")
+    def validate_available_from(self) -> "InventoryPositionCreate":
+        if self.available_from.tzinfo is None or self.available_from.utcoffset() is None:
+            raise ValueError("available_from must include a timezone.")
+        return self

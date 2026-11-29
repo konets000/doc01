@@ -1,0 +1,406 @@
+from datetime import datetime, timezone
+from typing import Annotated, Any
+from unicodedata import normalize
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from psycopg import Connection
+from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
+from psycopg.types.json import Jsonb
+from psycopg.types.range import Range
+
+from autotrade.auth import Actor, get_current_actor
+from autotrade.db import get_connection
+from autotrade.events import record_event
+from autotrade.schemas import ClaimCreate, IdentifierCreate, VehicleIntake
+
+router = APIRouter(tags=["vehicles"])
+
+
+def _vehicle_exists(connection: Connection, vehicle_id: UUID) -> None:
+    exists = connection.execute(
+        "SELECT 1 FROM identity.vehicle_unit WHERE entity_id = %s",
+        (vehicle_id,),
+    ).fetchone()
+    if exists is None:
+        raise HTTPException(status_code=404, detail="Physical vehicle not found.")
+
+
+@router.post("/vehicles", status_code=status.HTTP_201_CREATED)
+def create_vehicle(
+    body: VehicleIntake,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    vehicle_id = uuid4()
+    now = datetime.now(timezone.utc)
+    raw_payload: dict[str, Any] = dict(body.raw_payload)
+    if body.specification_id:
+        raw_payload["reported_specification_id"] = str(body.specification_id)
+
+    try:
+        with connection.transaction():
+            connection.execute(
+                "INSERT INTO core.entity (entity_id, entity_type_code) VALUES (%s, 'vehicle_unit')",
+                (vehicle_id,),
+            )
+            connection.execute(
+                """
+                INSERT INTO identity.vehicle_unit (entity_id, identity_status, created_by)
+                VALUES (%s, 'provisional', %s)
+                """,
+                (vehicle_id, actor.participant_id),
+            )
+            input_record = connection.execute(
+                """
+                INSERT INTO identity.input_record (submitted_by, input_channel, raw_payload)
+                VALUES (%s, %s, %s)
+                RETURNING input_record_id
+                """,
+                (actor.participant_id, body.input_channel, Jsonb(raw_payload)),
+            ).fetchone()
+            resolution_case = connection.execute(
+                """
+                INSERT INTO identity.resolution_case (input_record_id)
+                VALUES (%s)
+                RETURNING resolution_case_id
+                """,
+                (input_record["input_record_id"],),
+            ).fetchone()
+
+            if body.specification_id:
+                connection.execute(
+                    """
+                    INSERT INTO identity.vehicle_configuration_record
+                        (vehicle_id, specification_id, assessment_status,
+                         valid_during, recorded_during, created_by)
+                    VALUES (%s, %s, 'reported', %s, %s, %s)
+                    """,
+                    (
+                        vehicle_id,
+                        body.specification_id,
+                        Range(now, None, "[)"),
+                        Range(now, None, "[)"),
+                        actor.participant_id,
+                    ),
+                )
+
+            record_event(
+                connection,
+                event_type="identity.vehicle_unit.intaken",
+                aggregate_type="vehicle_unit",
+                aggregate_id=vehicle_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "input_record_id": str(input_record["input_record_id"]),
+                    "resolution_case_id": str(resolution_case["resolution_case_id"]),
+                },
+            )
+    except ForeignKeyViolation as exc:
+        raise HTTPException(status_code=404, detail="The supplied catalog specification does not exist.") from exc
+
+    return {
+        "vehicle_id": str(vehicle_id),
+        "identity_status": "provisional",
+        "input_record_id": str(input_record["input_record_id"]),
+        "resolution_case_id": str(resolution_case["resolution_case_id"]),
+    }
+
+
+@router.post("/vehicles/{vehicle_id}/identifiers", status_code=status.HTTP_201_CREATED)
+def assign_identifier(
+    vehicle_id: UUID,
+    body: IdentifierCreate,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    _vehicle_exists(connection, vehicle_id)
+    original = body.value.strip()
+    normalized = normalize("NFKC", original).upper()
+    now = datetime.now(timezone.utc)
+
+    try:
+        with connection.transaction():
+            inserted = connection.execute(
+                """
+                INSERT INTO identity.vehicle_identifier
+                    (identifier_type, issuing_authority, jurisdiction_id, original_value, normalized_value)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (identifier_type, issuing_authority, jurisdiction_id, normalized_value)
+                DO NOTHING
+                RETURNING identifier_id
+                """,
+                (
+                    body.identifier_type,
+                    body.issuing_authority.strip(),
+                    body.jurisdiction_id,
+                    original,
+                    normalized,
+                ),
+            ).fetchone()
+            if inserted:
+                identifier_id = inserted["identifier_id"]
+            else:
+                existing = connection.execute(
+                    """
+                    SELECT identifier_id
+                      FROM identity.vehicle_identifier
+                     WHERE identifier_type = %s
+                       AND issuing_authority = %s
+                       AND jurisdiction_id IS NOT DISTINCT FROM %s
+                       AND normalized_value = %s
+                    """,
+                    (
+                        body.identifier_type,
+                        body.issuing_authority.strip(),
+                        body.jurisdiction_id,
+                        normalized,
+                    ),
+                ).fetchone()
+                identifier_id = existing["identifier_id"]
+
+            assignment = connection.execute(
+                """
+                INSERT INTO identity.vehicle_identifier_assignment
+                    (identifier_id, vehicle_id, verification_status, valid_during,
+                     recorded_during, assigned_by)
+                VALUES (%s, %s, 'unverified', %s, %s, %s)
+                RETURNING assignment_id
+                """,
+                (
+                    identifier_id,
+                    vehicle_id,
+                    Range(body.valid_from, body.valid_until, "[)"),
+                    Range(now, None, "[)"),
+                    actor.participant_id,
+                ),
+            ).fetchone()
+
+            record_event(
+                connection,
+                event_type="identity.vehicle_identifier.assigned",
+                aggregate_type="vehicle_unit",
+                aggregate_id=vehicle_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "assignment_id": str(assignment["assignment_id"]),
+                    "identifier_type": body.identifier_type,
+                    "verification_status": "unverified",
+                },
+            )
+    except ForeignKeyViolation as exc:
+        raise HTTPException(status_code=404, detail="The jurisdiction does not exist.") from exc
+    except UniqueViolation as exc:
+        raise HTTPException(status_code=409, detail="This identifier assignment already exists.") from exc
+
+    return {
+        "assignment_id": str(assignment["assignment_id"]),
+        "identifier_id": str(identifier_id),
+        "verification_status": "unverified",
+    }
+
+
+@router.post("/vehicles/{vehicle_id}/claims", status_code=status.HTTP_201_CREATED)
+def create_vehicle_claim(
+    vehicle_id: UUID,
+    body: ClaimCreate,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    _vehicle_exists(connection, vehicle_id)
+    now = datetime.now(timezone.utc)
+
+    with connection.transaction():
+        participant = connection.execute(
+            "SELECT display_name FROM participants.participant WHERE entity_id = %s",
+            (actor.participant_id,),
+        ).fetchone()
+        source = connection.execute(
+            """
+            INSERT INTO evidence.source (source_type, display_name, source_entity_id)
+            VALUES ('participant_statement', %s, %s)
+            RETURNING source_id
+            """,
+            (body.source_display_name, actor.participant_id),
+        ).fetchone()
+
+        try:
+            assertion = connection.execute(
+                """
+                INSERT INTO evidence.assertion
+                    (subject_entity_id, predicate_code, value_json, unit_code, source_id,
+                     epistemic_status, valid_during, recorded_during, created_by)
+                VALUES (%s, %s, %s, %s, %s, 'claimed', %s, %s, %s)
+                RETURNING assertion_id
+                """,
+                (
+                    vehicle_id,
+                    body.predicate_code,
+                    Jsonb(body.value),
+                    body.unit_code,
+                    source["source_id"],
+                    Range(body.valid_from, body.valid_until, "[)"),
+                    Range(now, None, "[)"),
+                    actor.participant_id,
+                ),
+            ).fetchone()
+        except ForeignKeyViolation as exc:
+            raise HTTPException(status_code=404, detail="The requested predicate or unit does not exist.") from exc
+        except CheckViolation as exc:
+            raise HTTPException(status_code=422, detail="The claim value or unit violates its predicate contract.") from exc
+
+        record_event(
+            connection,
+            event_type="evidence.assertion.submitted",
+            aggregate_type="vehicle_unit",
+            aggregate_id=vehicle_id,
+            actor_id=actor.participant_id,
+            payload={
+                "assertion_id": str(assertion["assertion_id"]),
+                "predicate_code": body.predicate_code,
+                "source_name": body.source_display_name,
+            },
+        )
+
+    return {
+        "assertion_id": str(assertion["assertion_id"]),
+        "predicate_code": body.predicate_code,
+        "value": body.value,
+        "epistemic_status": "claimed",
+        "submitted_by": participant["display_name"],
+    }
+
+
+@router.get("/vehicles/{vehicle_id}/passport")
+def get_vehicle_passport(
+    vehicle_id: UUID,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    vehicle = connection.execute(
+        """
+        SELECT entity_id AS vehicle_id, identity_status, created_by, created_at
+          FROM identity.vehicle_unit
+         WHERE entity_id = %s
+        """,
+        (vehicle_id,),
+    ).fetchone()
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Physical vehicle not found.")
+
+    has_access = str(vehicle["created_by"]) == actor.participant_id or "platform:verify" in actor.roles
+    if not has_access:
+        access = connection.execute(
+            """
+            SELECT 1
+             WHERE EXISTS (
+                SELECT 1 FROM ownership.ownership_interest
+                 WHERE vehicle_id = %s AND participant_id = %s
+             )
+                OR EXISTS (
+                SELECT 1 FROM ownership.selling_authorization
+                 WHERE vehicle_id = %s
+                   AND (principal_party_id = %s OR authorized_party_id = %s)
+             )
+                OR EXISTS (
+                SELECT 1 FROM inventory.inventory_position
+                 WHERE vehicle_id = %s AND participant_id = %s
+             )
+            """,
+            (
+                vehicle_id,
+                actor.participant_id,
+                vehicle_id,
+                actor.participant_id,
+                actor.participant_id,
+                vehicle_id,
+                actor.participant_id,
+            ),
+        ).fetchone()
+        has_access = access is not None
+
+    if not has_access:
+        raise HTTPException(status_code=403, detail="You are not authorized to view this vehicle passport.")
+
+    identifiers = connection.execute(
+        """
+        SELECT assignment.assignment_id, identifier.identifier_type,
+               identifier.issuing_authority, identifier.jurisdiction_id,
+               CASE WHEN length(identifier.original_value) > 4
+                    THEN repeat('•', length(identifier.original_value) - 4) || right(identifier.original_value, 4)
+                    ELSE '••••' END AS masked_value,
+               assignment.verification_status,
+               assignment.valid_during::text AS valid_during,
+               assignment.recorded_during::text AS recorded_during
+          FROM identity.vehicle_identifier_assignment assignment
+          JOIN identity.vehicle_identifier identifier USING (identifier_id)
+         WHERE assignment.vehicle_id = %s
+         ORDER BY assignment.created_at DESC
+        """,
+        (vehicle_id,),
+    ).fetchall()
+
+    assertions = connection.execute(
+        """
+        SELECT assertion.assertion_id, assertion.predicate_code, assertion.value_json,
+               assertion.unit_code, assertion.epistemic_status,
+               assertion.valid_during::text AS valid_during,
+               assertion.recorded_during::text AS recorded_during,
+               assertion.created_at, source.display_name AS source_name, source.source_type
+          FROM evidence.assertion assertion
+          JOIN evidence.source source USING (source_id)
+         WHERE assertion.subject_entity_id = %s
+         ORDER BY assertion.created_at DESC
+        """,
+        (vehicle_id,),
+    ).fetchall()
+
+    configurations = connection.execute(
+        """
+        SELECT record.configuration_record_id, record.assessment_status,
+               record.valid_during::text AS valid_during,
+               specification.entity_id AS specification_id,
+               specification.display_name, specification.model_year,
+               jurisdiction.country_code, jurisdiction.name AS market
+          FROM identity.vehicle_configuration_record record
+          JOIN catalog.vehicle_specification specification
+            ON specification.entity_id = record.specification_id
+          JOIN core.jurisdiction jurisdiction
+            ON jurisdiction.jurisdiction_id = specification.jurisdiction_id
+         WHERE record.vehicle_id = %s
+         ORDER BY record.created_at DESC
+        """,
+        (vehicle_id,),
+    ).fetchall()
+
+    ownership = connection.execute(
+        """
+        SELECT interest.ownership_interest_id, interest.interest_type,
+               interest.share_percentage, interest.epistemic_status,
+               participant.display_name AS participant_name,
+               interest.valid_during::text AS valid_during
+          FROM ownership.ownership_interest interest
+          JOIN participants.participant participant
+            ON participant.entity_id = interest.participant_id
+         WHERE interest.vehicle_id = %s
+         ORDER BY interest.created_at DESC
+        """,
+        (vehicle_id,),
+    ).fetchall()
+
+    return {
+        "vehicle": {
+            "vehicle_id": str(vehicle["vehicle_id"]),
+            "identity_status": vehicle["identity_status"],
+            "created_at": vehicle["created_at"],
+        },
+        "identifiers": identifiers,
+        "assertions": assertions,
+        "configuration_assessments": configurations,
+        "ownership_interests": ownership,
+        "interpretation": {
+            "identity_status": "Identity confidence is separate from evidence confidence.",
+            "claims": "Each assertion is a source-attributed claim, not automatically an established fact.",
+            "configuration": "A catalog association is not proof that the physical vehicle matches it.",
+        },
+    }

@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - build/**
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: doc01
+          POSTGRES_USER: doc01
+          POSTGRES_PASSWORD: doc01-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U doc01 -d doc01"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      APP_ENV: test
+      AUTH_MODE: development
+      DATABASE_URL: postgresql://doc01:doc01-test@localhost:5432/doc01
+      JWT_ISSUER: doc01.test
+      JWT_AUDIENCE: doc01-test-api
+      DEV_JWT_SECRET: doc01-integration-test-secret-32-bytes-minimum
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project and test dependencies
+        run: pip install -e '.[dev]'
+      - name: Lint
+        run: ruff check .
+      - name: Apply database migrations
+        run: python -m autotrade.migrate
+      - name: Run PostgreSQL integration tests
+        run: pytest
