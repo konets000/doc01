@@ -450,3 +450,12 @@ $$;
 CREATE TRIGGER identifier_assignment_provenance_immutable
     BEFORE UPDATE ON identity.vehicle_identifier_assignment
     FOR EACH ROW EXECUTE FUNCTION identity.prevent_identifier_assignment_rewrite();
+
+
+CREATE INDEX vehicle_identifier_normalized_issuer_lookup_idx
+    ON identity.vehicle_identifier (
+        identifier_type,
+        lower(btrim(issuing_authority)),
+        jurisdiction_id,
+        normalized_value
+    );
