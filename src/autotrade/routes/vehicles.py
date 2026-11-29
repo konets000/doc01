@@ -154,6 +154,7 @@ def assign_identifier(
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     vehicle_id = _vehicle_exists(connection, vehicle_id)
+    resolve_vehicle_passport_access(connection, actor, vehicle_id=vehicle_id)
     try:
         normalized_identifier = normalize_identifier(
             body.identifier_type,
@@ -257,6 +258,7 @@ def create_vehicle_claim(
     connection: Annotated[Connection, Depends(get_connection)],
 ) -> dict:
     vehicle_id = _vehicle_exists(connection, vehicle_id)
+    resolve_vehicle_passport_access(connection, actor, vehicle_id=vehicle_id)
     now = datetime.now(timezone.utc)
 
     with connection.transaction():
