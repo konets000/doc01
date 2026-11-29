@@ -8,6 +8,7 @@ from autotrade.db import close_pool, get_connection, open_pool
 from autotrade.routes import (
     authority,
     catalog,
+    catalog_ingestion,
     evidence,
     identity,
     inventory,
@@ -39,6 +40,7 @@ app = FastAPI(
 app.include_router(reference.router, prefix="/api/v1")
 app.include_router(participants.router, prefix="/api/v1")
 app.include_router(catalog.router, prefix="/api/v1")
+app.include_router(catalog_ingestion.router, prefix="/api/v1")
 app.include_router(vehicles.router, prefix="/api/v1")
 app.include_router(authority.router, prefix="/api/v1")
 app.include_router(evidence.router, prefix="/api/v1")

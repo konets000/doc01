@@ -12,7 +12,7 @@ from autotrade.config import get_settings
 from autotrade.migrate import apply_migrations
 
 PREVIOUS_SCHEMA_VERSION = "0020_merge_mandate_exclusivity.sql"
-CURRENT_SCHEMA_VERSION = "0022_one_nonclosed_inventory_position_per_authorization.sql"
+CURRENT_SCHEMA_VERSION = "0023_catalog_provider_ingestion_ledger.sql"
 
 
 @pytest.fixture
@@ -61,6 +61,7 @@ def test_upgrade_from_previous_schema_is_idempotent_and_preserves_checksums(
     upgraded = apply_migrations(migration_database_url)
     assert upgraded == [
         "0021_stabilize_canonical_identity_mandate_locks.sql",
+        "0022_one_nonclosed_inventory_position_per_authorization.sql",
         CURRENT_SCHEMA_VERSION,
     ]
     assert apply_migrations(migration_database_url) == []
@@ -91,9 +92,17 @@ def test_upgrade_from_previous_schema_is_idempotent_and_preserves_checksums(
                AND indexname = 'inventory_one_nonclosed_position_per_authorization_idx'
             """
         ).fetchone()[0]
+        provider_table = connection.execute(
+            "SELECT to_regclass('catalog.data_provider')"
+        ).fetchone()[0]
+        import_record_table = connection.execute(
+            "SELECT to_regclass('catalog.provider_import_record')"
+        ).fetchone()[0]
 
-    assert len(versions) == 22
+    assert len(versions) == 23
     assert versions[-1][0] == CURRENT_SCHEMA_VERSION
+    assert provider_table == "catalog.data_provider"
+    assert import_record_table == "catalog.provider_import_record"
     assert "pg_advisory_xact_lock(0, 20070)" in redirect_function
     assert "pg_advisory_xact_lock_shared(0, 20070)" in activation_function
     assert "CREATE UNIQUE INDEX" in position_index
