@@ -27,12 +27,20 @@ services:
       JWT_JWKS_URL: ${JWT_JWKS_URL:-}
       API_HOST: 0.0.0.0
       API_PORT: 8000
+      EVIDENCE_STORAGE_ROOT: /var/lib/doc01/evidence
+      EVIDENCE_MAX_UPLOAD_BYTES: ${EVIDENCE_MAX_UPLOAD_BYTES:-26214400}
+      EVIDENCE_SCAN_MODE: ${EVIDENCE_SCAN_MODE:-disabled}
+      CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+      CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+      CLAMAV_TIMEOUT_SECONDS: ${CLAMAV_TIMEOUT_SECONDS:-30}
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
+    volumes:
+      - doc01-evidence:/var/lib/doc01/evidence
 
 volumes:
   doc01-postgres:
