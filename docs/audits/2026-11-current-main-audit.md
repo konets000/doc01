@@ -1,16 +1,16 @@
 # DOC01 current main-branch implementation audit — 2026-11-29
 
-**Baseline commit:** `21897562fa5901ad5f10d8bb9c49ee81e5ddefd0`  
+**Baseline commit:** `b63312b6219d15cf0469757aa9c1c247324e25cf`  
 **Baseline branch:** `main`  
-**Latest main CI:** [Run #29 — passed](https://github.com/konets000/doc01/actions/runs/46317648055)  
+**Latest main CI:** [Run #40 — passed](https://github.com/konets000/doc01/actions/runs/46319304224)  
 **Architecture:** Python 3.12+, FastAPI modular monolith, PostgreSQL 16, ordered SQL migrations  
 **Audit type:** static repository and merged-PR review, cross-checked against the latest CI result
 
 ## Executive finding
 
-DOC01 has moved beyond the original foundation described in the earlier audit. Four substantial foundation changes have since merged: participant and organization access governance (PR #20), current vehicle-passport access and privacy projections (PR #21), quarantine-first evidence ingestion (PR #22), and deterministic vehicle identity resolution (PR #23).
+DOC01 has moved beyond the original foundation described in the earlier audit. Seven changes have since merged: participant and organization access governance (PR #20), current vehicle-passport access and privacy projections (PR #21), quarantine-first evidence ingestion (PR #22), deterministic vehicle identity resolution (PR #23), catalog write authorization (PR #25), canonical catalog read APIs (PR #26), and the catalog ingestion/reconciliation architecture decision (PR #27).
 
-The current main branch contains 16 ordered migrations and a working API foundation. The latest main CI run passed lint, migration application and PostgreSQL integration tests.
+The current main branch contains 16 ordered migrations and a working API foundation. Canonical catalog mutations require the database-backed catalog-admin role; query endpoints cover the core catalog hierarchy. The latest main CI run (#40) passed lint, migration application and PostgreSQL integration tests.
 
 **DOC01 is still not a usable marketplace.** There is no end-user frontend, commercial offer/listing workflow, public buyer discovery, messaging, negotiation, reservation, payment, handover or completed transaction workflow. Several remaining foundation capabilities are still partial. The next phase should complete catalog governance and inventory lifecycle while establishing release discipline—not rebuild work already merged.
 
@@ -18,9 +18,9 @@ This audit supersedes the earlier [pre-hardening foundation audit](2026-11-found
 
 ## Scope and evidence
 
-Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, inventory route, migration tree, test tree and the merged PR descriptions for #20–23.
+Reviewed the current main-branch README, system architecture, roadmap, completion plan, backlog, CI workflow, Python project configuration, application modules, route modules, passport policy, catalog and inventory routes, migration tree, test tree, ADR-0006 and the merged PR descriptions for #20–27.
 
-The audit also checked the latest main workflow run (#29): Ruff lint completed successfully, all migrations applied, and the PostgreSQL integration test step passed.
+The audit also checked the latest main workflow run (#40): Ruff lint completed successfully, all migrations applied, and the PostgreSQL integration test step passed.
 
 This is not a fresh local execution of the project, penetration test, production deployment test, independent code review, legal review or performance test. A green CI run verifies only the checks currently configured in that workflow.
 
@@ -30,7 +30,7 @@ This is not a fresh local execution of the project, penetration test, production
 |---|---|---|
 | Runtime and database | Implemented development foundation: FastAPI, Psycopg pool, PostgreSQL, ordered migrations, Docker Compose, configuration and CI | Production deployment, recovery and broader release checks remain |
 | Core registry | Initial entity registry, jurisdictions, currencies, units and append-only domain-event records | Event delivery/outbox semantics are not implemented |
-| Automotive catalog | Relational hierarchy and extensible attributes are present; limited catalog API exists | Stewardship, controlled publication, provider ingestion and reconciliation remain |
+| Automotive catalog | Relational hierarchy, typed attributes, catalog-admin-only canonical creation, and read APIs for brands, aliases, generations, market specifications, powertrains and attributes (PRs #25–26) | Provider registration, licensed data ingestion, staging, field-level provenance, reconciliation and controlled publication remain |
 | Vehicle identity | Identifier intake, normalization, explainable candidates, conservative automatic matching, review decisions, evidence-backed identifier verification and canonical redirects | Manufacturer/registry adapters, jurisdiction rules, empirical calibration, dual review and integration across future commercial domains remain |
 | Participants and organizations | Person/organization participants, membership invitations and acceptance, time-bounded scoped grants, revocation and principal mandate consent | Production bootstrap/recovery, organization representative rules, invitation delivery and complete operational identity lifecycle remain |
 | Passport privacy | Central access policy, active relationship checks, scoped contributor grants, allowlisted projections and access audit events | No anonymous public passport; professional resource scopes and publication-safe projections remain |
@@ -70,6 +70,18 @@ Implemented identifier-based intake, versioned normalization, deterministic expl
 
 The scores are explicitly ranking heuristics, not calibrated probabilities. There are no manufacturer/registry lookup integrations, full country-specific plate rules or dual-review requirement for high-risk merges yet. Canonical-ID resolution must be adopted by each future domain that accepts vehicle references.
 
+### PR #25 — catalog write authorization
+
+All five canonical catalog creation routes now require the database-backed `platform:catalog_admin` role. Ordinary authenticated sellers are denied; catalog read routes remain available. The change reuses the existing role-grant model and adds a regression test. It does not yet govern provider imports or catalog publication.
+
+### PR #26 — canonical catalog read APIs
+
+Added read routes for brands/current manufacturer relationships, vehicle-concept aliases, generations, market specifications, specification powertrains, catalog attribute definitions and specification attribute values. Optional market/language filters are typed, results are bounded, and the integration suite covers filtered and unfiltered catalog hierarchy reads. No schema migration was needed.
+
+### PR #27 — catalog ingestion architecture
+
+[ADR-0006](../architecture/decisions/ADR-0006-catalog-ingestion-and-reconciliation.md) defines provider ingestion as a staged, immutable and source-attributed workflow. It separates provider observations, versioned mappings, field proposals, steward decisions and canonical catalog facts. It also requires source licensing review and keeps catalog facts separate from claims about physical vehicles. It is an accepted design contract, not an implemented import subsystem.
+
 ## Engineering and release assessment
 
 The current CI workflow runs on pushes to `main` and `build/**`, and pull requests targeting `main`. It uses Python 3.12 and PostgreSQL 16, installs the project with development dependencies, runs Ruff, applies migrations and runs Pytest.
@@ -96,10 +108,8 @@ The test suite has grown to cover the newly merged access, evidence and identity
 ### Next domain work — WP-05 and WP-06
 
 **WP-05 catalog governance and ingestion**
-- Restrict canonical catalog writes to catalog stewards and controlled import services.
-- Define canonical names, aliases, model/generation/specification semantics and market coverage.
-- Add provider adapter contracts, provenance, idempotent imports, conflict reconciliation and publication states.
-- Establish source licensing and allowed-use rules before importing third-party datasets.
+- Delivered: canonical writes are limited to catalog stewards (PR #25); catalog hierarchy and attribute read APIs are available (PR #26); source-attributed staged-ingestion and reconciliation rules are specified in ADR-0006 (PR #27).
+- Remaining: define canonical naming/alias stewardship and publication states; review source licensing; add provider configuration, adapter/mapping versions, import jobs, immutable staged records, idempotent replay, field proposals, reconciliation cases and accepted field provenance.
 
 **WP-06 inventory lifecycle**
 - Add suspend, reopen, close, dispute and withdrawal commands with actor and reason.
