@@ -339,12 +339,54 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     )
     assert inventory.status_code == 201, inventory.text
     assert inventory.json()["availability_status"] == "available"
+    first_position_id = inventory.json()["inventory_position_id"]
 
+    duplicate_position = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert duplicate_position.status_code == 409, duplicate_position.text
+    assert "already has a non-closed inventory position" in duplicate_position.json()["detail"]
+
+    closed_first_position = client.post(
+        f"/api/v1/inventory/positions/{first_position_id}/transition",
+        json={
+            "target_status": "closed",
+            "reason": "Close the original position before replacing its operational record.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert closed_first_position.status_code == 200, closed_first_position.text
+
+    # Closing is terminal and releases the authorization's single live-position slot.
+    inventory = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert inventory.status_code == 201, inventory.text
     position_id = inventory.json()["inventory_position_id"]
+    assert position_id != first_position_id
+
+    duplicate_after_replacement = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert duplicate_after_replacement.status_code == 409, duplicate_after_replacement.text
+
     my_positions = client.get("/api/v1/inventory/positions", headers=_headers(seller_token))
     assert my_positions.status_code == 200
-    position_row = next(row for row in my_positions.json() if row["vehicle_id"] == vehicle_id)
-    assert position_row["inventory_position_id"] == position_id
+    position_row = next(
+        row for row in my_positions.json()
+        if row["inventory_position_id"] == position_id
+    )
+    first_position_row = next(
+        row for row in my_positions.json()
+        if row["inventory_position_id"] == first_position_id
+    )
+    assert first_position_row["position_status"] == "closed"
     assert position_row["advertising_eligible"] is True
 
     cost_payload = {
@@ -442,6 +484,39 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert suspended_row["position_status"] == "suspended"
     assert suspended_row["availability_status"] == "temporarily_unavailable"
     assert suspended_row["advertising_eligible"] is False
+
+    duplicate_while_suspended = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert duplicate_while_suspended.status_code == 409, duplicate_while_suspended.text
+
+    disputed = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={
+            "target_status": "disputed",
+            "reason": "A seller dispute is being reviewed by the platform.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert disputed.status_code == 200, disputed.text
+    duplicate_while_disputed = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert duplicate_while_disputed.status_code == 409, duplicate_while_disputed.text
+
+    resolved_dispute = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={
+            "target_status": "suspended",
+            "reason": "The review is complete and the position remains suspended.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert resolved_dispute.status_code == 200, resolved_dispute.text
 
     unavailable_reopen = client.post(
         f"/api/v1/inventory/positions/{position_id}/availability",
