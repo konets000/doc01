@@ -214,7 +214,7 @@ def test_unique_verified_vin_auto_matches_existing_vehicle_with_explainable_reas
             {
                 "identifier_type": "vin",
                 "issuing_authority": " MANUFACTURER ",
-                "value": "jtdbr32e7 20123456",
+                "value": "wvwzzz1jzxw 000001",
             }
         ],
     )
