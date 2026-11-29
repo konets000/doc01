@@ -8,11 +8,13 @@ from autotrade.auth import Actor, get_current_actor, require_role
 from autotrade.db import get_connection
 from autotrade.identity_resolution import (
     create_vehicle_resolution_case,
+    normalize_identifier,
     decide_vehicle_resolution_case,
     get_canonical_vehicle_identity,
     merge_vehicle_identities,
 )
 from autotrade.schemas import (
+    IdentifierVerification,
     IdentityResolutionDecisionCreate,
     VehicleIdentityMergeCreate,
     VehicleResolutionIntake,
@@ -192,6 +194,151 @@ def merge_vehicle_identities_route(
         body.canonical_vehicle_id,
         body.rationale,
     )
+
+
+
+
+@router.post("/vehicle-identifiers/{assignment_id}/verify")
+def verify_vehicle_identifier(
+    assignment_id: UUID,
+    body: IdentifierVerification,
+    actor: Annotated[Actor, Depends(require_role("platform:verify"))],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    expected_predicates = {
+        "vin": "vehicle.vin",
+        "chassis_number": "vehicle.chassis_number",
+        "registration_plate": "vehicle.registration_number",
+        "engine_number": "vehicle.engine_number",
+    }
+
+    with connection.transaction():
+        assignment = connection.execute(
+            """
+            SELECT assignment.assignment_id, assignment.vehicle_id,
+                   assignment.verification_status, identifier.identifier_type,
+                   identifier.issuing_authority, identifier.jurisdiction_id,
+                   identifier.original_value, identifier.normalized_value
+              FROM identity.vehicle_identifier_assignment assignment
+              JOIN identity.vehicle_identifier identifier USING (identifier_id)
+             WHERE assignment.assignment_id = %s
+             FOR UPDATE OF assignment
+            """,
+            (assignment_id,),
+        ).fetchone()
+        if assignment is None:
+            raise HTTPException(status_code=404, detail="Vehicle identifier assignment not found.")
+        if assignment["verification_status"] not in {"unverified", "disputed"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Only unverified or disputed identifier assignments can be verified.",
+            )
+
+        expected_predicate = expected_predicates.get(assignment["identifier_type"])
+        if expected_predicate is None:
+            raise HTTPException(
+                status_code=422,
+                detail="This identifier type does not support evidence-backed verification yet.",
+            )
+
+        assertion = connection.execute(
+            """
+            SELECT assertion_id, subject_entity_id, predicate_code,
+                   value_json, epistemic_status
+              FROM evidence.assertion
+             WHERE assertion_id = %s
+            """,
+            (body.evidence_assertion_id,),
+        ).fetchone()
+        if assertion is None:
+            raise HTTPException(status_code=404, detail="Evidence assertion not found.")
+        if assertion["epistemic_status"] != "verified":
+            raise HTTPException(
+                status_code=409,
+                detail="The supporting assertion must be verified before verifying the identifier.",
+            )
+        if assertion["predicate_code"] != expected_predicate:
+            raise HTTPException(
+                status_code=422,
+                detail=f"This identifier requires a verified {expected_predicate} assertion.",
+            )
+
+        vehicle_ids = connection.execute(
+            """
+            SELECT identity.resolve_canonical_vehicle_id(%s) AS assignment_vehicle,
+                   identity.resolve_canonical_vehicle_id(%s) AS assertion_vehicle
+            """,
+            (assignment["vehicle_id"], assertion["subject_entity_id"]),
+        ).fetchone()
+        if vehicle_ids["assignment_vehicle"] != vehicle_ids["assertion_vehicle"]:
+            raise HTTPException(
+                status_code=422,
+                detail="The evidence assertion belongs to a different physical vehicle identity.",
+            )
+
+        if not isinstance(assertion["value_json"], str):
+            raise HTTPException(status_code=422, detail="The evidence assertion must contain a string identifier.")
+        try:
+            asserted_identifier = normalize_identifier(
+                assignment["identifier_type"],
+                assignment["issuing_authority"],
+                assignment["jurisdiction_id"],
+                assertion["value_json"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="The assertion value is not a valid identifier.") from exc
+
+        if asserted_identifier.normalized_value != assignment["normalized_value"]:
+            raise HTTPException(
+                status_code=422,
+                detail="The verified assertion value does not match the identifier assignment.",
+            )
+
+        connection.execute(
+            "SELECT set_config('doc01.actor_id', %s, true)",
+            (actor.participant_id,),
+        )
+        connection.execute(
+            "SELECT set_config('doc01.status_reason', %s, true)",
+            (body.notes,),
+        )
+        connection.execute(
+            """
+            UPDATE identity.vehicle_identifier_assignment
+               SET verification_status = 'verified',
+                   verified_by = %s,
+                   verified_at = %s,
+                   evidence_assertion_id = %s
+             WHERE assignment_id = %s
+            """,
+            (actor.participant_id, now, body.evidence_assertion_id, assignment_id),
+        )
+
+        record_event(
+            connection,
+            event_type="identity.vehicle_identifier.verified",
+            aggregate_type="vehicle_unit",
+            aggregate_id=vehicle_ids["assignment_vehicle"],
+            actor_id=UUID(actor.participant_id),
+            payload={
+                "assignment_id": str(assignment_id),
+                "evidence_assertion_id": str(body.evidence_assertion_id),
+                "identifier_type": assignment["identifier_type"],
+                "verified_at": now.isoformat(),
+            },
+        )
+
+    return {
+        "assignment_id": str(assignment_id),
+        "vehicle_id": str(vehicle_ids["assignment_vehicle"]),
+        "verification_status": "verified",
+        "evidence_assertion_id": str(body.evidence_assertion_id),
+        "verified_by": actor.participant_id,
+        "verified_at": now.isoformat(),
+    }
 
 
 @router.get("/vehicle-identities/{vehicle_id}/canonical")
