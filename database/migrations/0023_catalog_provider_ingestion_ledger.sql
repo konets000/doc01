@@ -107,6 +107,11 @@ CREATE TABLE catalog.import_job (
     mapping_version_snapshot TEXT NOT NULL,
     license_reference_snapshot TEXT NOT NULL,
     permitted_uses_snapshot TEXT[] NOT NULL,
+    attribution_required_snapshot BOOLEAN NOT NULL,
+    attribution_text_snapshot TEXT,
+    license_valid_until_snapshot TIMESTAMPTZ,
+    policy_reviewed_at_snapshot TIMESTAMPTZ NOT NULL,
+    policy_reviewed_by_snapshot UUID NOT NULL REFERENCES participants.participant(entity_id),
     job_status TEXT NOT NULL DEFAULT 'queued'
         CHECK (job_status IN ('queued', 'running', 'completed', 'partial', 'failed', 'cancelled')),
     idempotency_key TEXT NOT NULL CHECK (length(trim(idempotency_key)) BETWEEN 8 AND 128),
