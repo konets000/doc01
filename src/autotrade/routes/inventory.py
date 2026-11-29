@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
-from psycopg.errors import CheckViolation, ForeignKeyViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
 from psycopg.types.range import Range
 
 from autotrade.auth import Actor, get_current_actor
@@ -12,6 +12,8 @@ from autotrade.db import get_connection
 from autotrade.events import record_event
 from autotrade.schemas import (
     InventoryAvailabilityTransition,
+    InventoryCostCorrection,
+    InventoryCostCreate,
     InventoryPositionCreate,
     InventoryPositionTransition,
 )
@@ -161,6 +163,236 @@ def list_my_inventory_positions(
         """,
         (actor.participant_id, limit),
     ).fetchall()
+
+
+@router.get("/positions/{position_id}/costs")
+def list_inventory_costs(
+    position_id: UUID,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> list[dict]:
+    position = connection.execute(
+        """
+        SELECT entity_id, participant_id
+          FROM inventory.inventory_position
+         WHERE entity_id = %s
+        """,
+        (position_id,),
+    ).fetchone()
+    if position is None:
+        raise HTTPException(status_code=404, detail="Inventory position not found.")
+    _require_position_operator(position, actor)
+
+    return connection.execute(
+        """
+        SELECT cost.inventory_cost_id,
+               cost.inventory_position_id,
+               cost.cost_category,
+               cost.amount_minor,
+               cost.currency_code,
+               cost.incurred_at,
+               cost.paid_by,
+               cost.payment_status,
+               cost.evidence_assertion_id,
+               cost.created_by,
+               cost.created_at,
+               cost.supersedes_inventory_cost_id,
+               cost.correction_reason,
+               NOT EXISTS (
+                   SELECT 1
+                     FROM inventory.inventory_cost successor
+                    WHERE successor.supersedes_inventory_cost_id = cost.inventory_cost_id
+               ) AS is_current,
+               (
+                   SELECT successor.inventory_cost_id
+                     FROM inventory.inventory_cost successor
+                    WHERE successor.supersedes_inventory_cost_id = cost.inventory_cost_id
+                    LIMIT 1
+               ) AS superseded_by
+          FROM inventory.inventory_cost cost
+         WHERE cost.inventory_position_id = %s
+         ORDER BY cost.created_at, cost.inventory_cost_id
+        """,
+        (position_id,),
+    ).fetchall()
+
+
+@router.post("/positions/{position_id}/costs", status_code=status.HTTP_201_CREATED)
+def create_inventory_cost(
+    position_id: UUID,
+    body: InventoryCostCreate,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    cost_id = uuid4()
+    try:
+        with connection.transaction():
+            position = connection.execute(
+                """
+                SELECT entity_id, participant_id, vehicle_id
+                  FROM inventory.inventory_position
+                 WHERE entity_id = %s
+                 FOR UPDATE
+                """,
+                (position_id,),
+            ).fetchone()
+            if position is None:
+                raise HTTPException(status_code=404, detail="Inventory position not found.")
+            _require_position_operator(position, actor)
+
+            connection.execute(
+                """
+                INSERT INTO inventory.inventory_cost
+                    (inventory_cost_id, inventory_position_id, cost_category, amount_minor,
+                     currency_code, incurred_at, paid_by, payment_status,
+                     evidence_assertion_id, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    cost_id,
+                    position_id,
+                    body.cost_category,
+                    body.amount_minor,
+                    body.currency_code,
+                    body.incurred_at,
+                    body.paid_by,
+                    body.payment_status,
+                    body.evidence_assertion_id,
+                    actor.participant_id,
+                ),
+            )
+            record_event(
+                connection,
+                event_type="inventory.cost.recorded",
+                aggregate_type="inventory_position",
+                aggregate_id=position_id,
+                actor_id=actor.participant_id,
+                payload={
+                    "inventory_cost_id": str(cost_id),
+                    "cost_category": body.cost_category,
+                    "amount_minor": body.amount_minor,
+                    "currency_code": body.currency_code,
+                    "incurred_at": body.incurred_at.isoformat(),
+                },
+            )
+    except ForeignKeyViolation as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="The payer, currency or evidence assertion does not exist.",
+        ) from exc
+    except CheckViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Cost evidence must refer to the same vehicle as this inventory position.",
+        ) from exc
+
+    return {
+        "inventory_cost_id": str(cost_id),
+        "inventory_position_id": str(position_id),
+        "is_current": True,
+    }
+
+
+@router.post("/costs/{cost_id}/corrections", status_code=status.HTTP_201_CREATED)
+def correct_inventory_cost(
+    cost_id: UUID,
+    body: InventoryCostCorrection,
+    actor: Annotated[Actor, Depends(get_current_actor)],
+    connection: Annotated[Connection, Depends(get_connection)],
+) -> dict:
+    correction_id = uuid4()
+    try:
+        with connection.transaction():
+            previous = connection.execute(
+                """
+                SELECT cost.inventory_cost_id, cost.inventory_position_id,
+                       position.participant_id
+                  FROM inventory.inventory_cost cost
+                  JOIN inventory.inventory_position position
+                    ON position.entity_id = cost.inventory_position_id
+                 WHERE cost.inventory_cost_id = %s
+                 FOR UPDATE OF cost, position
+                """,
+                (cost_id,),
+            ).fetchone()
+            if previous is None:
+                raise HTTPException(status_code=404, detail="Inventory cost record not found.")
+            _require_position_operator(previous, actor)
+
+            successor = connection.execute(
+                """
+                SELECT 1
+                  FROM inventory.inventory_cost
+                 WHERE supersedes_inventory_cost_id = %s
+                """,
+                (cost_id,),
+            ).fetchone()
+            if successor is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This cost record has already been corrected; correct its current successor.",
+                )
+
+            connection.execute(
+                """
+                INSERT INTO inventory.inventory_cost
+                    (inventory_cost_id, inventory_position_id, cost_category, amount_minor,
+                     currency_code, incurred_at, paid_by, payment_status,
+                     evidence_assertion_id, created_by,
+                     supersedes_inventory_cost_id, correction_reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    correction_id,
+                    previous["inventory_position_id"],
+                    body.cost_category,
+                    body.amount_minor,
+                    body.currency_code,
+                    body.incurred_at,
+                    body.paid_by,
+                    body.payment_status,
+                    body.evidence_assertion_id,
+                    actor.participant_id,
+                    cost_id,
+                    body.reason,
+                ),
+            )
+            record_event(
+                connection,
+                event_type="inventory.cost.corrected",
+                aggregate_type="inventory_position",
+                aggregate_id=previous["inventory_position_id"],
+                actor_id=actor.participant_id,
+                payload={
+                    "inventory_cost_id": str(correction_id),
+                    "supersedes_inventory_cost_id": str(cost_id),
+                    "amount_minor": body.amount_minor,
+                    "currency_code": body.currency_code,
+                    "reason": body.reason,
+                },
+            )
+    except UniqueViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="This cost record was corrected concurrently; reload the cost history.",
+        ) from exc
+    except ForeignKeyViolation as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="The payer, currency or evidence assertion does not exist.",
+        ) from exc
+    except CheckViolation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="The correction must preserve inventory scope and use evidence for the same vehicle.",
+        ) from exc
+
+    return {
+        "inventory_cost_id": str(correction_id),
+        "inventory_position_id": str(previous["inventory_position_id"]),
+        "supersedes_inventory_cost_id": str(cost_id),
+        "is_current": True,
+    }
 
 
 @router.post("/positions/{position_id}/transition")
