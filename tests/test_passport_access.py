@@ -196,7 +196,7 @@ def test_contributor_can_revoke_own_vehicle_access_grant(api_client):
     assert grant is not None
 
     response = client.post(
-        f"/api/v1/vehicles/{vehicle_id}/access-grants/{grant['access_grant_id']}/revoke",
+        f"/api/v1/vehicles/{vehicle_id}/access-grants/{grant[0]}/revoke",
         json={"reason": "I no longer need access to this intake."},
         headers=_headers(contributor_token),
     )
