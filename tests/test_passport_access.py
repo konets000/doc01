@@ -49,7 +49,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
     own_mileage = _claim(
         client, vehicle_id, contributor_token, "vehicle.mileage", 38120, "Contributor mileage note"
     )
-    _claim(
+    registration_claim = _claim(
         client, vehicle_id, contributor_token,
         "vehicle.registration_number", "ABCD12", "Private registration declaration"
     )
@@ -68,7 +68,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
     assert passport.json()["ownership_interests"] == []
 
     assertions = passport.json()["assertions"]
-    assert {row["assertion_id"] for row in assertions} == {own_mileage, assertions[1]["assertion_id"]}
+    assert {row["assertion_id"] for row in assertions} == {own_mileage, registration_claim}
     assert other_claim not in {row["assertion_id"] for row in assertions}
 
     mileage = next(row for row in assertions if row["assertion_id"] == own_mileage)
