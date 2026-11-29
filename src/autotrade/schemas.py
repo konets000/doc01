@@ -330,6 +330,10 @@ class CatalogProviderPolicyDecision(APIModel):
                 raise ValueError("Approval requires a license or usage-policy reference.")
             if not {"collect", "store"}.issubset(set(self.permitted_uses)):
                 raise ValueError("Approval requires collect and store permissions.")
+        if self.attribution_required and not (
+            self.attribution_text and self.attribution_text.strip()
+        ):
+            raise ValueError("Required attribution needs non-empty attribution_text.")
         if self.license_valid_until is not None:
             if self.license_valid_until.tzinfo is None or self.license_valid_until.utcoffset() is None:
                 raise ValueError("license_valid_until must include a timezone.")
