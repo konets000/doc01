@@ -174,6 +174,7 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert evidence_download.content.startswith(b"%PDF-1.7")
     assert evidence_download.headers["content-type"] == "application/octet-stream"
     assert evidence_download.headers["x-content-type-options"] == "nosniff"
+    assert "signed-mandate.pdf" in evidence_download.headers["content-disposition"]
 
     outsider_evidence = client.get(
         f"/api/v1/evidence/{evidence_record['artifact_id']}/download",
@@ -336,7 +337,7 @@ def test_authentication_and_reference_data(api_client):
     assert api_client.get("/health/live").json() == {"status": "alive"}
     ready = api_client.get("/health/ready")
     assert ready.status_code == 200
-    assert ready.json()["migrations_applied"] >= 9
+    assert ready.json()["migrations_applied"] >= 15
 
     assert api_client.get("/api/v1/reference/currencies").status_code == 200
     assert api_client.get("/api/v1/catalog/manufacturers").status_code == 200
