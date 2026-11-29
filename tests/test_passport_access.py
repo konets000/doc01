@@ -43,7 +43,7 @@ def _claim(client, vehicle_id: str, token: str, predicate: str, value, source: s
 def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_client):
     client = api_client
     contributor_id, contributor_token = _actor(f"Contributor {uuid4()}")
-    other_id, other_token = _actor(f"Other contributor {uuid4()}")
+    _, other_token = _actor(f"Other contributor {uuid4()}")
     vehicle_id = _vehicle(client, contributor_token)
 
     own_mileage = _claim(
@@ -133,7 +133,7 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
 
 def test_unverified_or_expired_ownership_rows_do_not_grant_passport_access(api_client):
     client = api_client
-    submitter_id, submitter_token = _actor(f"Vehicle submitter {uuid4()}")
+    _, submitter_token = _actor(f"Vehicle submitter {uuid4()}")
     outsider_id, outsider_token = _actor(f"Unrelated claimed owner {uuid4()}")
     vehicle_id = _vehicle(client, submitter_token)
 
