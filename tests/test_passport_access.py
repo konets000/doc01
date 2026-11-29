@@ -94,6 +94,21 @@ def test_contributor_passport_is_limited_to_own_safe_claims_and_revocable(api_cl
         assert grant is not None
 
         now = datetime.now(timezone.utc)
+        try:
+            with connection.transaction():
+                connection.execute(
+                    """
+                    UPDATE identity.vehicle_access_grant
+                       SET valid_during = tstzrange(%s, NULL, '[)')
+                     WHERE access_grant_id = %s
+                    """,
+                    (now, grant[0]),
+                )
+        except psycopg.errors.ObjectNotInPrerequisiteState:
+            pass
+        else:
+            raise AssertionError("Contributor grant scope must be immutable after creation.")
+
         connection.execute(
             """
             UPDATE identity.vehicle_access_grant
