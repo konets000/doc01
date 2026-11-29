@@ -1,6 +1,6 @@
 # ADR-0006: Source-attributed catalog ingestion and steward reconciliation
 
-- **Status:** Architecture accepted; first governed intake slice implemented in PR #48; normalization and reconciliation remain
+- **Status:** Proposed architecture; first governed intake slice implemented in PR #48; normalization and reconciliation remain
 - **Date:** 2026-11-29
 - **Scope:** Manufacturer, brand, model concept, generation, market specification, powertrain and catalog-attribute provider ingestion
 
