@@ -218,6 +218,7 @@ def _persist_candidates(
             VALUES (%s, %s, %s, %s, %s, 1)
             ON CONFLICT (resolution_case_id, vehicle_id)
             DO UPDATE SET
+                candidate_state = EXCLUDED.candidate_state,
                 score = EXCLUDED.score,
                 match_reasons = EXCLUDED.match_reasons,
                 matching_version = EXCLUDED.matching_version
@@ -439,6 +440,25 @@ def _insert_decision(
     return row["decision_id"]
 
 
+
+def _record_resolution_case_event(
+    connection: Connection,
+    *,
+    resolution_case_id: UUID,
+    event_type: str,
+    actor_id: UUID | None,
+    payload: dict[str, Any],
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO identity.resolution_case_event
+            (resolution_case_id, event_type, actor_id, payload)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (resolution_case_id, event_type, actor_id, Jsonb(payload)),
+    )
+
+
 def create_vehicle_resolution_case(
     connection: Connection,
     actor: Actor,
@@ -640,11 +660,10 @@ def create_vehicle_resolution_case(
                 """,
                 (case_id,),
             )
-            record_event(
+            _record_resolution_case_event(
                 connection,
+                resolution_case_id=case_id,
                 event_type="identity.vehicle_resolution.review_required",
-                aggregate_type="resolution_case",
-                aggregate_id=case_id,
                 actor_id=UUID(actor.participant_id),
                 payload={
                     "candidate_count": len(hits),
@@ -913,11 +932,10 @@ def decide_vehicle_resolution_case(
                 """,
                 (case_status, closed_at, case_id),
             )
-            record_event(
+            _record_resolution_case_event(
                 connection,
+                resolution_case_id=case_id,
                 event_type=f"identity.vehicle_resolution.{outcome}",
-                aggregate_type="resolution_case",
-                aggregate_id=case_id,
                 actor_id=UUID(actor.participant_id),
                 payload={"decision_id": str(decision_id), "rationale": rationale},
             )
