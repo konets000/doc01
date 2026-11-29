@@ -139,6 +139,16 @@ class InventoryPositionCreate(APIModel):
         return self
 
 
+class InventoryPositionTransition(APIModel):
+    target_status: Literal["open", "suspended", "closed", "disputed"]
+    reason: str = Field(min_length=12, max_length=2000)
+
+
+class InventoryAvailabilityTransition(APIModel):
+    availability_status: Literal["available", "temporarily_unavailable", "withdrawn"]
+    reason: str = Field(min_length=12, max_length=2000)
+
+
 OrganizationRole = Literal[
     "organization:manage_members",
     "inventory:manage",
@@ -175,6 +185,10 @@ class MembershipRevoke(APIModel):
 class SellingAuthorizationResponse(APIModel):
     decision: Literal["accepted", "rejected"]
     note: str = Field(min_length=12, max_length=2000)
+
+
+class SellingAuthorizationRevoke(APIModel):
+    reason: str = Field(min_length=12, max_length=2000)
 
 
 class ResourceAccessRevoke(APIModel):
