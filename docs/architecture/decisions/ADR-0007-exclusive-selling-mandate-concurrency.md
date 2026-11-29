@@ -1,6 +1,6 @@
 # ADR-0007: Canonical-vehicle exclusivity for selling mandates
 
-- **Status:** Accepted; activation and identity-merge enforcement implemented in migrations 0019–0020
+- **Status:** Accepted; activation and identity-merge enforcement implemented in migrations 0019–0020; shared/exclusive identity-mapping gate implemented in migration 0021
 - **Date:** 2026-11-29
 - **Scope:** Overlapping active selling mandates and their effect on inventory eligibility
 
