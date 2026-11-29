@@ -1,7 +1,7 @@
 # DOC01 marketplace completion plan
 
 **Status:** proposed execution baseline  
-**Current baseline:** `main` at `f0c3e5fff565b77b9fc8b62019105196101bd6ee`  
+**Current baseline:** `main` at `fabce7defe0a9c03449b28c0476fbfc3282e8f97`  
 **Architecture baseline:** modular monolith, FastAPI, PostgreSQL  
 **Initial operating market:** Chile is a reasonable first deployment candidate; the canonical model remains international.
 
@@ -9,7 +9,7 @@ This plan turns the current foundation into an operational marketplace. It delib
 
 ## Delivery log — 29 November 2026
 
-- **WP-00 migration-upgrade slice merged in PR #42:** `apply_migrations` can stop at an exact prior migration; isolated PostgreSQL integration coverage builds schema 0020, upgrades to 0021, verifies lock-gate functions, checks idempotent reruns and rejects changed historical checksums.
+- **WP-00 migration-upgrade slice merged in PR #42:** `apply_migrations` can stop at an exact prior migration; isolated PostgreSQL integration coverage builds schema 0020, upgrades through 0021 and 0022, verifies lock-gate functions and the inventory cardinality index, checks idempotent reruns and rejects changed historical checksums.
 
 - **WP-01 initial slice merged:** database-backed platform roles, organization memberships, invitations, acceptance, scoped grants and revocation; seller mandates require immutable principal consent.
 - **WP-02 initial slice merged:** current relationship-based vehicle-passport policy, privacy projections, revocable contributor grants and access audit events.
@@ -18,7 +18,7 @@ This plan turns the current foundation into an operational marketplace. It delib
 - **WP-05 initial slices merged in PRs #25–27:** catalog writes restricted to stewards, core hierarchy/attribute read APIs added, and ADR-0006 established the staged provider-ingestion/reconciliation contract.
 - **WP-06 initial lifecycle slice merged in PR #29:** migration 0017 adds append-only position/availability histories, explicit state-transition APIs, mandate revocation with same-transaction suspension of affected positions, and live advertising-eligibility checks.
 - **WP-06 cost ledger merged in PR #31:** migration 0018 adds creator attribution, seller-scoped cost creation/history, append-only correction lineage, canonical-vehicle evidence checks and domain events.
-- **WP-06 inventory cardinality implemented in PR #43 / migration 0022:** a selling authorization may control one non-closed inventory position; suspended/disputed positions retain the slot, closure releases it, and a partial unique index enforces the invariant.
+- **WP-06 inventory cardinality implemented in PR #45 / migration 0022:** a selling authorization may control one non-closed inventory position; suspended/disputed positions retain the slot, closure releases it, and a partial unique index enforces the invariant.
 - **WP-06 exclusivity implemented in PR #34 / migration 0019, following ADR-0007 in PR #32; identity-merge enforcement added in PR #36 / migration 0020; shared/exclusive identity-mapping gate added in PR #39 / migration 0021:** overlapping active non-exclusive mandates may coexist; if either mandate is exclusive, overlapping active mandates on the same canonical vehicle conflict. Activation takes a shared mapping gate before resolving canonical identity; merges take the exclusive gate before changing the redirect graph. Per-canonical-ID locks then serialize conflicts, and the database rejects a merge that would combine conflicting mandate sets. Integration tests cover concurrent activation, blocked merge, non-exclusive merge and activation through a historical alias.
 
 These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations. WP-04 still needs manufacturer/registry adapters, jurisdiction-specific identifier rules, match-score calibration, dual review for high-risk merges and canonical-ID integration across future commercial domains.
@@ -26,17 +26,17 @@ These are initial slices, not declarations that the work packages are complete. 
 
 ## Current execution state — baseline 29 November 2026
 
-The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29, #31, #34, #36, #39 and #43 should not be repeated; finish lifecycle reconciliation and transaction-owned state work. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
+The current main branch includes initial implementation slices from WP-01 through WP-06. The older work-package task descriptions below remain target contracts, but slices already delivered by PRs #20–27, #29, #31, #34, #36, #39, #42 and #45 should not be repeated; finish lifecycle reconciliation and transaction-owned state work. The [current main-branch audit](../audits/2026-11-current-main-audit.md) is the status authority for this baseline.
 
 | Package | Delivered in main | Remaining emphasis |
 |---|---|---|
-| WP-00 | PR #42: CI tests migration-from-empty plus isolated upgrade 0020→0021, checksum immutability and idempotency; PR #43 extends the upgrade path through 0022 | Broader upgrade matrices/populated-data cases, API conventions, focused tests, security checks and release discipline |
+| WP-00 | PR #42: CI tests migration-from-empty plus isolated upgrade 0020→0021, checksum immutability and idempotency; PR #45 extends the upgrade path through 0022 | Broader upgrade matrices/populated-data cases, API conventions, focused tests, security checks and release discipline |
 | WP-01 | PR #20: memberships, invitations, scoped grants, revocation, principal mandate consent | Production bootstrap/recovery, organization representation, notification delivery, residual separation-of-duties coverage |
 | WP-02 | PR #21: current relationship-based passport policy, privacy projections, contributor grants and access audit | Public listing disclosure projection, professional resource scopes and expanded policy tests |
 | WP-03 | PR #22: quarantine-first assertion-bound upload, integrity, ClamAV scanning and evidence-backed verification | Production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
 | WP-04 | PR #23: identifier intake, explainable conservative matching, reviewer decisions, evidence-backed verification and canonical redirects | Provider/jurisdiction rules, empirical calibration, dual review and canonical-ID adoption by future domains |
 | WP-05 | PR #25: catalog-admin-only writes; PR #26: catalog hierarchy/attribute read APIs; PR #27: ADR-0006 ingestion/reconciliation contract | Provider configuration and source-policy review, staged imports, versioned mappings, replay, reconciliation cases, field provenance and controlled publication |
-| WP-06 | PR #29: audited position/availability and revocation; PR #31: attributable cost ledger; PR #32/ADR-0007 + PR #34/migration 0019: activation exclusivity; PR #36/migration 0020: merge-time conflict guard; PR #39/migration 0021: serialize activation against identity-map changes; PR #43/migration 0022: one non-closed position per mandate | Lifecycle reconciliation; transaction-owned reserved/sold transitions; expanded concurrency/upgrade tests |
+| WP-06 | PR #29: audited position/availability and revocation; PR #31: attributable cost ledger; PR #32/ADR-0007 + PR #34/migration 0019: activation exclusivity; PR #36/migration 0020: merge-time conflict guard; PR #39/migration 0021: serialize activation against identity-map changes; PR #45/migration 0022: one non-closed position per mandate | Lifecycle reconciliation; transaction-owned reserved/sold transitions; expanded concurrency/upgrade tests |
 | WP-07 | Append-only event records and local runtime | Transactional outbox, workers, operations, monitoring and recovery |
 | WP-08–13 | Not yet implemented | Commercial supply through completed transaction |
 | WP-14–16 | Not yet implemented | Market intelligence, technical knowledge and international expansion |
@@ -45,7 +45,7 @@ The current main branch includes initial implementation slices from WP-01 throug
 
 1. **WP-00:** broaden the new 0020→0022 upgrade test across supported schema baselines and representative populated data; add API conventions and focused authorization/concurrency tests. Keep this bounded; do not turn it into a tooling project.
 2. **WP-05:** implement the staged provider import/reconciliation workflow specified by ADR-0006. Canonical write authorization and the initial read surface are already merged; select the first source only after checking coverage, licensing and permitted use.
-3. **WP-06:** activation and identity-merge enforcement for ADR-0007 are implemented in migrations 0019–0020; migration 0021 adds a shared/exclusive identity-map gate to serialize activation and merges against each other. Next, implement lifecycle reconciliation and transaction-owned reserved/sold transitions; the one-live-position-per-mandate cardinality rule is now enforced. The position/availability state machine, mandate-revocation propagation and append-only inventory cost ledger are already merged; commercial eligibility checks current authority synchronously.
+3. **WP-06:** activation and identity-merge enforcement for ADR-0007 are implemented in migrations 0019–0020; migration 0021 adds a shared/exclusive identity-map gate to serialize activation and merges against each other. Next, implement lifecycle reconciliation and transaction-owned reserved/sold transitions; the one-live-position-per-mandate cardinality rule is now enforced in PR #45. The position/availability state machine, mandate-revocation propagation and append-only inventory cost ledger are already merged; commercial eligibility checks current authority synchronously.
 4. **WP-07:** implement durable outbox/worker semantics and production operational controls before public traffic or external side effects.
 5. **WP-08:** implement offers, immutable offer versions and listing publication.
 6. **WP-09/WP-10:** build the seller/buyer/admin application and discovery. UI prototypes may begin while backend contracts stabilize, but buyer search must use actual publication and eligibility state.
@@ -83,14 +83,14 @@ Work may proceed in parallel only after its API and domain contracts are stable.
 Tasks:
 - Keep `main` deployable; use short-lived branches and pull requests.
 - Require CI for lint, formatting/type checks as adopted, PostgreSQL migrations, tests and security checks.
-- Add migration-from-empty and previous-version upgrade tests. PR #42 implements the first real upgrade path (0020→0021), checksum immutability and idempotent reruns; broaden this coverage across later release baselines.
+- Add migration-from-empty and previous-version upgrade tests. PR #42 implemented the first real upgrade path (0020→0021); PR #45 extends it through 0022. Checksum immutability and idempotent reruns are covered; broaden this coverage across later release baselines.
 - Document API versioning, error format, pagination, idempotency and audit metadata conventions.
 - Add architecture decision records before changing aggregate boundaries or introducing infrastructure.
 - Split the current large integration scenario into domain-focused tests without losing the existing end-to-end smoke test.
 
 Acceptance:
 - A clean clone can start the service and apply all migrations using documented commands.
-- Every new migration is immutable after application and can upgrade a database from the preceding released schema. The current suite tests 0020→0021; extend it whenever a new release baseline is established.
+- Every new migration is immutable after application and can upgrade a database from the preceding released schema. The current suite upgrades from schema 0020 through 0022; extend it whenever a new release baseline is established.
 - A failed check blocks merge; CI results and test artifacts are visible.
 - OpenAPI and client contracts are generated and reviewed from the actual API implementation.
 
