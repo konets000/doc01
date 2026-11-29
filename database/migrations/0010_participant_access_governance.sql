@@ -114,7 +114,7 @@ CREATE INDEX role_grant_actor_scope_idx
     WHERE revoked_at IS NULL;
 
 CREATE FUNCTION participants.validate_organization_membership_types() RETURNS TRIGGER
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS $
 DECLARE
     organization_kind TEXT;
     person_kind TEXT;
@@ -125,7 +125,7 @@ BEGIN
 
     SELECT participant_kind INTO person_kind
       FROM participants.participant
-     WHERE entity_id = NEW.person_id;
+     WHERE entity_id = NEW.invited_person_id;
 
     IF organization_kind IS DISTINCT FROM 'organization' THEN
         RAISE EXCEPTION 'Membership organization % must be an organization participant', NEW.organization_id
