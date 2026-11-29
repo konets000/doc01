@@ -338,9 +338,69 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     assert inventory.status_code == 201, inventory.text
     assert inventory.json()["availability_status"] == "available"
 
+    position_id = inventory.json()["inventory_position_id"]
     my_positions = client.get("/api/v1/inventory/positions", headers=_headers(seller_token))
     assert my_positions.status_code == 200
-    assert any(row["vehicle_id"] == vehicle_id for row in my_positions.json())
+    position_row = next(row for row in my_positions.json() if row["vehicle_id"] == vehicle_id)
+    assert position_row["inventory_position_id"] == position_id
+    assert position_row["advertising_eligible"] is True
+
+    denied_position_transition = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={"target_status": "suspended", "reason": "Unrelated actor cannot change stock."},
+        headers=_headers(outsider_token),
+    )
+    assert denied_position_transition.status_code == 403
+
+    suspended = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={"target_status": "suspended", "reason": "Seller temporarily suspends this vehicle."},
+        headers=_headers(seller_token),
+    )
+    assert suspended.status_code == 200, suspended.text
+    suspended_row = client.get(
+        "/api/v1/inventory/positions", headers=_headers(seller_token)
+    ).json()[0]
+    assert suspended_row["position_status"] == "suspended"
+    assert suspended_row["availability_status"] == "temporarily_unavailable"
+    assert suspended_row["advertising_eligible"] is False
+
+    unavailable_reopen = client.post(
+        f"/api/v1/inventory/positions/{position_id}/availability",
+        json={
+            "availability_status": "available",
+            "reason": "Attempt before reopening position.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert unavailable_reopen.status_code == 409
+
+    reopened = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={"target_status": "open", "reason": "Seller reopens the stock position."},
+        headers=_headers(seller_token),
+    )
+    assert reopened.status_code == 200, reopened.text
+    still_unavailable = client.get(
+        "/api/v1/inventory/positions", headers=_headers(seller_token)
+    ).json()[0]
+    assert still_unavailable["position_status"] == "open"
+    assert still_unavailable["availability_status"] == "temporarily_unavailable"
+    assert still_unavailable["advertising_eligible"] is False
+
+    available_again = client.post(
+        f"/api/v1/inventory/positions/{position_id}/availability",
+        json={
+            "availability_status": "available",
+            "reason": "Vehicle was prepared and is ready for sale.",
+        },
+        headers=_headers(seller_token),
+    )
+    assert available_again.status_code == 200, available_again.text
+    eligible_again = client.get(
+        "/api/v1/inventory/positions", headers=_headers(seller_token)
+    ).json()[0]
+    assert eligible_again["advertising_eligible"] is True
 
     passport = client.get(f"/api/v1/vehicles/{vehicle_id}/passport", headers=_headers(seller_token))
     assert passport.status_code == 200, passport.text
@@ -354,6 +414,41 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         headers=_headers(outsider_token),
     )
     assert denied_passport.status_code == 403
+
+    revoked = client.post(
+        f"/api/v1/selling-authorizations/{authorization_id}/revoke",
+        json={"reason": "Principal withdraws this selling mandate."},
+        headers=_headers(principal_token),
+    )
+    assert revoked.status_code == 200, revoked.text
+    assert revoked.json()["authorization_status"] == "revoked"
+
+    after_revocation = client.get(
+        "/api/v1/inventory/positions", headers=_headers(seller_token)
+    )
+    assert after_revocation.status_code == 200
+    revoked_position = next(
+        row for row in after_revocation.json()
+        if row["inventory_position_id"] == position_id
+    )
+    assert revoked_position["position_status"] == "suspended"
+    assert revoked_position["availability_status"] == "temporarily_unavailable"
+    assert revoked_position["advertising_eligible"] is False
+    assert revoked_position["advertising_ineligibility_reason"] == "position_suspended"
+
+    blocked_reopen = client.post(
+        f"/api/v1/inventory/positions/{position_id}/transition",
+        json={"target_status": "open", "reason": "Try to reopen revoked mandate stock."},
+        headers=_headers(seller_token),
+    )
+    assert blocked_reopen.status_code == 409
+
+    blocked_new_position = client.post(
+        "/api/v1/inventory/positions",
+        json=inventory_body,
+        headers=_headers(seller_token),
+    )
+    assert blocked_new_position.status_code == 409
 
     settings = get_settings()
     with psycopg.connect(settings.database_url) as connection:
