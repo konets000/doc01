@@ -332,19 +332,31 @@ def _attach_unverified_identifiers(
     now: datetime,
 ) -> None:
     for identifier in identifiers:
-        identifier_id = _get_or_create_identifier_id(connection, identifier)
         verified_elsewhere = connection.execute(
             """
             SELECT 1
-              FROM identity.vehicle_identifier_assignment assignment
-             WHERE assignment.identifier_id = %s
-               AND assignment.vehicle_id <> %s
+              FROM identity.vehicle_identifier identifier_record
+              JOIN identity.vehicle_identifier_assignment assignment USING (identifier_id)
+             WHERE identifier_record.identifier_type = %s
+               AND lower(btrim(identifier_record.issuing_authority)) = %s
+               AND identifier_record.jurisdiction_id IS NOT DISTINCT FROM %s
+               AND identifier_record.normalized_value = %s
+               AND identity.resolve_canonical_vehicle_id(assignment.vehicle_id)
+                    <> identity.resolve_canonical_vehicle_id(%s)
                AND assignment.verification_status = 'verified'
                AND assignment.valid_during @> %s
                AND assignment.recorded_during @> %s
              LIMIT 1
             """,
-            (identifier_id, vehicle_id, now, now),
+            (
+                identifier.identifier_type,
+                identifier.issuing_authority,
+                identifier.jurisdiction_id,
+                identifier.normalized_value,
+                vehicle_id,
+                now,
+                now,
+            ),
         ).fetchone()
         if verified_elsewhere is not None:
             raise HTTPException(
@@ -355,18 +367,32 @@ def _attach_unverified_identifiers(
         existing = connection.execute(
             """
             SELECT 1
-              FROM identity.vehicle_identifier_assignment assignment
-             WHERE assignment.identifier_id = %s
-               AND assignment.vehicle_id = %s
+              FROM identity.vehicle_identifier identifier_record
+              JOIN identity.vehicle_identifier_assignment assignment USING (identifier_id)
+             WHERE identifier_record.identifier_type = %s
+               AND lower(btrim(identifier_record.issuing_authority)) = %s
+               AND identifier_record.jurisdiction_id IS NOT DISTINCT FROM %s
+               AND identifier_record.normalized_value = %s
+               AND identity.resolve_canonical_vehicle_id(assignment.vehicle_id)
+                    = identity.resolve_canonical_vehicle_id(%s)
                AND assignment.valid_during @> %s
                AND assignment.recorded_during @> %s
              LIMIT 1
             """,
-            (identifier_id, vehicle_id, now, now),
+            (
+                identifier.identifier_type,
+                identifier.issuing_authority,
+                identifier.jurisdiction_id,
+                identifier.normalized_value,
+                vehicle_id,
+                now,
+                now,
+            ),
         ).fetchone()
         if existing is not None:
             continue
 
+        identifier_id = _get_or_create_identifier_id(connection, identifier)
         connection.execute(
             """
             INSERT INTO identity.vehicle_identifier_assignment
