@@ -12,7 +12,7 @@ This is the work-package index. The current baseline and delivered slices are do
 | WP-03 | [#4 — Evidence ingestion and verification](https://github.com/konets000/doc01/issues/4) | Initial slice merged in PR #22; track production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
 | WP-04 | [#5 — Vehicle identity resolution](https://github.com/konets000/doc01/issues/5) | Initial slice merged in PR #23; track registry/manufacturer adapters, jurisdiction rules, empirical calibration, dual review and canonical-ID adoption |
 | WP-05 | [#6 — Catalog stewardship and provider ingestion](https://github.com/konets000/doc01/issues/6) | PR #25 steward-only canonical writes, PR #26 read APIs, PR #27 ADR-0006; remaining work is licensed provider ingestion, staging and steward reconciliation |
-| WP-06 | [#7 — Inventory lifecycle](https://github.com/konets000/doc01/issues/7) | PR #29 delivers audited position/availability transitions, mandate revocation and live eligibility; remaining work is vehicle-wide exclusivity, inventory costs, reconciliation and transaction-owned reserved/sold states |
+| WP-06 | [#7 — Inventory lifecycle](https://github.com/konets000/doc01/issues/7) | PR #29 delivers audited position/availability transitions and mandate revocation; PR #31 delivers seller-scoped cost history and append-only corrections; PR #32 defines exclusivity policy in ADR-0007. Remaining: implement canonical-vehicle locking/trigger enforcement and merge-time conflict validation, reconciliation and transaction-owned reserved/sold states |
 | WP-07 | [#8 — Outbox, integrations and production operations](https://github.com/konets000/doc01/issues/8) | Required before public operation and external side effects |
 | WP-08 | [#9 — Seller supply, offers and listings](https://github.com/konets000/doc01/issues/9) | Commercial supply: offer versions and channel publication |
 | WP-09 | [#10 — Buyer, seller and administration web application](https://github.com/konets000/doc01/issues/10) | Responsive product; journey prototypes can start as contracts stabilize |
@@ -32,7 +32,7 @@ This is the work-package index. The current baseline and delivered slices are do
 ## Execution rules
 
 - Do not repeat the initial implementation delivered by PRs #20–23. Keep issues #2–5 open only for the residual scopes described above.
-- WP-00 starts immediately. WP-05 and WP-06 are the next domain implementations and can proceed in parallel after respecting existing permission/evidence/identity contracts.
+- WP-00 starts immediately. WP-05 and the remaining WP-06 controls are the next domain implementations and can proceed in parallel after respecting existing permission/evidence/identity contracts.
 - WP-07 is required before public operation and external side effects.
 - WP-08 establishes commercial supply. WP-09 can build the product shell and seller journey as API contracts stabilize.
 - WP-10 through WP-13 complete the buyer-to-transaction journey.
