@@ -265,7 +265,7 @@ CREATE TABLE identity.identifier_assignment_status_history (
 CREATE INDEX identifier_assignment_status_history_time_idx
     ON identity.identifier_assignment_status_history (assignment_id, changed_at DESC);
 
-DO $
+DO $$
 BEGIN
     IF EXISTS (
         SELECT 1
@@ -288,7 +288,7 @@ BEGIN
             USING ERRCODE = '23514';
     END IF;
 END;
-$;
+$$;
 
 CREATE FUNCTION identity.require_evidence_for_verified_identifier() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
