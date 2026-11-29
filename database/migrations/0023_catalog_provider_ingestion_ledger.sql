@@ -46,9 +46,27 @@ CREATE TABLE catalog.data_provider (
     ),
     CHECK (NOT enabled OR policy_status = 'approved')
 );
+CREATE FUNCTION catalog.require_data_provider_entity_type() RETURNS TRIGGER
+LANGUAGE plpgsql AS $
+DECLARE
+    actual_type TEXT;
+BEGIN
+    SELECT entity_type_code INTO actual_type
+      FROM core.entity
+     WHERE entity_id = NEW.provider_id;
+
+    IF actual_type IS DISTINCT FROM 'catalog_data_provider' THEN
+        RAISE EXCEPTION 'Provider % must have core entity type catalog_data_provider', NEW.provider_id
+            USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$;
+
 CREATE TRIGGER data_provider_entity_type_check
     BEFORE INSERT OR UPDATE ON catalog.data_provider
-    FOR EACH ROW EXECUTE FUNCTION core.require_entity_type('catalog_data_provider');
+    FOR EACH ROW EXECUTE FUNCTION catalog.require_data_provider_entity_type();
 
 CREATE INDEX data_provider_policy_idx
     ON catalog.data_provider (policy_status, enabled, provider_code);
@@ -100,6 +118,28 @@ CREATE TABLE catalog.import_job (
     ),
     CHECK (job_status <> 'running' OR started_at IS NOT NULL)
 );
+CREATE FUNCTION catalog.require_import_job_entity_type() RETURNS TRIGGER
+LANGUAGE plpgsql AS $
+DECLARE
+    actual_type TEXT;
+BEGIN
+    SELECT entity_type_code INTO actual_type
+      FROM core.entity
+     WHERE entity_id = NEW.import_job_id;
+
+    IF actual_type IS DISTINCT FROM 'catalog_import_job' THEN
+        RAISE EXCEPTION 'Import job % must have core entity type catalog_import_job', NEW.import_job_id
+            USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER import_job_entity_type_check
+    BEFORE INSERT OR UPDATE ON catalog.import_job
+    FOR EACH ROW EXECUTE FUNCTION catalog.require_import_job_entity_type();
+
 CREATE INDEX catalog_import_job_provider_status_idx
     ON catalog.import_job (provider_id, job_status, created_at DESC);
 
