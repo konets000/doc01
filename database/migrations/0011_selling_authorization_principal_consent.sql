@@ -19,10 +19,10 @@ CREATE TABLE ownership.selling_authorization_consent (
 CREATE FUNCTION ownership.validate_selling_authorization_consent() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
-    authorization ownership.selling_authorization%ROWTYPE;
+    v_auth ownership.selling_authorization%ROWTYPE;
     principal_kind TEXT;
 BEGIN
-    SELECT * INTO authorization
+    SELECT * INTO v_auth
       FROM ownership.selling_authorization
      WHERE authorization_id = NEW.authorization_id
      FOR UPDATE;
@@ -32,7 +32,7 @@ BEGIN
             USING ERRCODE = '23503';
     END IF;
 
-    IF authorization.authorization_status <> 'pending_review' THEN
+    IF v_auth.authorization_status <> 'pending_review' THEN
         RAISE EXCEPTION 'Only a pending selling authorization can receive principal consent'
             USING ERRCODE = '23514';
     END IF;
@@ -44,11 +44,11 @@ BEGIN
         NEW.exclusive,
         NEW.valid_during
     ) IS DISTINCT FROM ROW(
-        authorization.principal_party_id,
-        authorization.authorized_party_id,
-        authorization.permissions,
-        authorization.exclusive,
-        authorization.valid_during
+        v_auth.principal_party_id,
+        v_auth.authorized_party_id,
+        v_auth.permissions,
+        v_auth.exclusive,
+        v_auth.valid_during
     ) THEN
         RAISE EXCEPTION 'Principal consent must match the exact requested mandate terms'
             USING ERRCODE = '23514';
