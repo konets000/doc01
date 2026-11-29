@@ -195,6 +195,14 @@ def test_contributor_can_revoke_own_vehicle_access_grant(api_client):
         ).fetchone()
     assert grant is not None
 
+    _, unrelated_token = _actor(f"Unrelated access revoker {uuid4()}")
+    unauthorized_revoke = client.post(
+        f"/api/v1/vehicles/{vehicle_id}/access-grants/{grant[0]}/revoke",
+        json={"reason": "Attempted unauthorized access revocation."},
+        headers=_headers(unrelated_token),
+    )
+    assert unauthorized_revoke.status_code == 403
+
     response = client.post(
         f"/api/v1/vehicles/{vehicle_id}/access-grants/{grant[0]}/revoke",
         json={"reason": "I no longer need access to this intake."},
