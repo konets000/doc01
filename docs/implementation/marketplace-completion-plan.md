@@ -11,9 +11,10 @@ This plan turns the current foundation into an operational marketplace. It delib
 
 - **WP-01 initial slice merged:** database-backed platform roles, organization memberships, invitations, acceptance, scoped grants and revocation; seller mandates require immutable principal consent.
 - **WP-02 initial slice merged:** current relationship-based vehicle-passport policy, privacy projections, revocable contributor grants and access audit events.
-- **WP-03 initial slice in this branch:** assertion-bound PDF/image uploads, SHA-256 and immutable version metadata, private quarantine/local storage, ClamAV scanning, restricted downloads and clean-evidence-required verification.
+- **WP-03 initial slice merged:** assertion-bound PDF/image uploads, SHA-256 and immutable version metadata, private quarantine/local storage, ClamAV scanning, restricted downloads and clean-evidence-required verification.
+- **WP-04 initial slice in this branch:** canonical identifier normalization, deterministic/explainable candidate matching, reviewer decisions, evidence-backed identifier verification, immutable verified-assignment provenance and one-hop canonical redirects.
 
-These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations.
+These are initial slices, not declarations that the work packages are complete. WP-01 still needs production bootstrap/recovery and organization representation; WP-02 still needs public projection rules and professional resource scopes; WP-03 still needs a distributed object-store adapter, third-party evidence grants, source-provider ingestion, retention/legal-hold workflows and production scanner operations. WP-04 still needs manufacturer/registry adapters, jurisdiction-specific identifier rules, match-score calibration, dual review for high-risk merges and canonical-ID integration across future commercial domains.
 
 
 ## 1. Product completion targets
