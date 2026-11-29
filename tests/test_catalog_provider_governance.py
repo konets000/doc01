@@ -19,11 +19,11 @@ def _actor(name: str, roles: list[str] | None = None) -> tuple[str, str]:
 
 def test_provider_governance_requires_review_and_keeps_versions_immutable(api_client) -> None:
     client = api_client
-    creator_id, creator_token = _actor(
+    _, creator_token = _actor(
         f"Catalog provider creator {uuid4()}",
         ["platform:catalog_admin"],
     )
-    reviewer_id, reviewer_token = _actor(
+    _, reviewer_token = _actor(
         f"Catalog policy reviewer {uuid4()}",
         ["platform:catalog_admin"],
     )
