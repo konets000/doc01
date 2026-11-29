@@ -6,7 +6,7 @@ This is the work-package index. The current baseline and delivered slices are do
 
 | Work package | Issue | Current interpretation |
 |---|---|---|
-| WP-00 | [#18 — CI-gated engineering and release discipline](https://github.com/konets000/doc01/issues/18) | Immediate: migration upgrades, API conventions, domain tests, security checks and release gates |
+| WP-00 | [#18 — CI-gated engineering and release discipline](https://github.com/konets000/doc01/issues/18) | PR #42 adds isolated 0020→0021 upgrade, checksum and idempotency tests; remaining: broader upgrade coverage, API conventions, domain tests, security checks and release gates |
 | WP-01 | [#2 — Participant, organization and scoped authorization](https://github.com/konets000/doc01/issues/2) | Initial slice merged in PR #20; track production bootstrap/recovery, organization representation, invitation delivery and remaining permission tests |
 | WP-02 | [#3 — Passport access and privacy](https://github.com/konets000/doc01/issues/3) | Initial slice merged in PR #21; track public listing disclosure projections and professional resource scopes |
 | WP-03 | [#4 — Evidence ingestion and verification](https://github.com/konets000/doc01/issues/4) | Initial slice merged in PR #22; track production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
