@@ -148,6 +148,38 @@ class InventoryAvailabilityTransition(APIModel):
     availability_status: Literal["available", "temporarily_unavailable", "withdrawn"]
     reason: str = Field(min_length=12, max_length=2000)
 
+class InventoryCostCreate(APIModel):
+    cost_category: Literal[
+        "acquisition",
+        "transport",
+        "inspection",
+        "repair",
+        "preparation",
+        "storage",
+        "financing",
+        "insurance",
+        "marketing",
+        "commission",
+        "other",
+    ]
+    amount_minor: int = Field(ge=0, le=9_223_372_036_854_775_807)
+    currency_code: str = Field(pattern=r"^[A-Z]{3}$")
+    incurred_at: datetime
+    paid_by: UUID | None = None
+    payment_status: Literal["unknown", "unpaid", "partially_paid", "paid", "disputed"] = "unknown"
+    evidence_assertion_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_incurred_at(self) -> "InventoryCostCreate":
+        if self.incurred_at.tzinfo is None or self.incurred_at.utcoffset() is None:
+            raise ValueError("incurred_at must include a timezone.")
+        return self
+
+
+class InventoryCostCorrection(InventoryCostCreate):
+    reason: str = Field(min_length=12, max_length=2000)
+
+
 
 OrganizationRole = Literal[
     "organization:manage_members",
