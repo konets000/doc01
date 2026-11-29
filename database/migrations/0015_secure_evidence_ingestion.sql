@@ -128,6 +128,34 @@ CREATE TRIGGER verification_evidence_immutable
     BEFORE UPDATE OR DELETE ON evidence.verification_evidence
     FOR EACH ROW EXECUTE FUNCTION core.prevent_update_delete();
 
+DO $
+BEGIN
+    IF EXISTS (
+        SELECT 1
+          FROM evidence.assertion assertion
+         WHERE assertion.epistemic_status = 'verified'
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM evidence.assertion_evidence link
+                 JOIN evidence.evidence_artifact artifact
+                   ON artifact.artifact_id = link.artifact_id
+                 JOIN evidence.artifact_review review
+                   ON review.artifact_id = link.artifact_id
+                  AND review.version_number = link.artifact_version_number
+                WHERE link.assertion_id = assertion.assertion_id
+                  AND link.relationship_type IN ('supports', 'derived_from')
+                  AND artifact.lifecycle_status = 'available'
+                  AND review.review_type = 'malware_scan'
+                  AND review.outcome = 'clean'
+           )
+    ) THEN
+        RAISE EXCEPTION
+            'Existing verified assertions without clean attached evidence require manual remediation before migration 0015'
+            USING ERRCODE = '23514';
+    END IF;
+END;
+$;
+
 CREATE FUNCTION evidence.require_clean_evidence_for_verified_assertion() RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
