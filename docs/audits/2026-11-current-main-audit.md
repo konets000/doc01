@@ -28,7 +28,7 @@ This is not a fresh local execution of the project, penetration test, production
 
 | Domain | Current state | Remaining boundary |
 |---|---|---|
-| Runtime and database | Implemented development foundation: FastAPI, Psycopg pool, PostgreSQL, 20 ordered migrations, Docker Compose, configuration and CI | Production deployment, recovery and broader release checks remain |
+| Runtime and database | Implemented development foundation: FastAPI, Psycopg pool, PostgreSQL, 21 ordered migrations, Docker Compose, configuration and CI | Production deployment, recovery and broader release checks remain |
 | Core registry | Initial entity registry, jurisdictions, currencies, units and append-only domain-event records | Event delivery/outbox semantics are not implemented |
 | Automotive catalog | Relational hierarchy, typed attributes, catalog-admin-only canonical creation, and read APIs for brands, aliases, generations, market specifications, powertrains and attributes (PRs #25–26) | Provider registration, licensed data ingestion, staging, field-level provenance, reconciliation and controlled publication remain |
 | Vehicle identity | Identifier intake, normalization, explainable candidates, conservative automatic matching, review decisions, evidence-backed identifier verification and canonical redirects | Manufacturer/registry adapters, jurisdiction rules, empirical calibration, dual review and integration across future commercial domains remain |
@@ -90,7 +90,7 @@ Remaining WP-06 work includes vehicle-wide exclusive-availability conflict rules
 
 ### PR #31 — attributable inventory cost ledger
 
-Migration 0018 adds creator attribution, correction lineage, a unique-successor constraint and database triggers that reject updates/deletions. Seller-scoped endpoints create cost records and read the complete position history; corrections append a replacement record with a reason rather than rewriting the original. The database verifies that attached evidence resolves to the same canonical vehicle as the inventory position. Creation and correction emit domain events. Integration tests cover seller/outsider access, creation, correction lineage, duplicate-correction rejection, creator attribution and direct database mutation attempts. The current CI workflow passed all 18 migrations and PostgreSQL integration tests on the merged main commit.
+Migration 0018 adds creator attribution, correction lineage, a unique-successor constraint and database triggers that reject updates/deletions. Seller-scoped endpoints create cost records and read the complete position history; corrections append a replacement record with a reason rather than rewriting the original. The database verifies that attached evidence resolves to the same canonical vehicle as the inventory position. Creation and correction emit domain events. Integration tests cover seller/outsider access, creation, correction lineage, duplicate-correction rejection, creator attribution and direct database mutation attempts. The PR #31 validation was performed at the time of that change; the current main baseline is separately verified by run #80 across all 21 migrations and the PostgreSQL integration suite.
 
 The cost ledger is an inventory accounting record, not a payment or settlement system. Payment processing remains in WP-13; cost entries can record a reported payment status but do not prove funds moved.
 
@@ -108,6 +108,10 @@ Migration 0019 adds a PostgreSQL trigger for active mandate inserts/updates. It 
 
 Remaining WP-06 work includes a rule for duplicate open positions under one mandate, stale-state reconciliation, and the transaction-owned reservation/sold lifecycle.
 
+
+### PR #36 — identity-merge mandate integrity
+
+Migration 0020 adds a database guard to canonical vehicle redirects. Before the redirect is inserted, the guard resolves both pre-merge identity groups, obtains their canonical advisory locks in stable order, and rejects the merge if combining them would create an overlapping active mandate conflict where either mandate is exclusive. The identity-merge API translates the check violation into HTTP 409, leaving the decision, redirect and resolution case unchanged. Regression coverage verifies rejection while the exclusive mandate remains active, success after principal revocation, coexistence of non-exclusive mandates, and rejection of a previously consented exclusive mandate submitted against a historical vehicle ID after that ID becomes an alias.
 
 ### PR #39 — serialize canonical identity changes against mandate activation
 
