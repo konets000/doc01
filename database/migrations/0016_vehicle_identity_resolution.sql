@@ -125,8 +125,8 @@ BEGIN
         SELECT 1
           FROM identity.vehicle_redirect redirect
          WHERE redirect.redirected_vehicle_id = NEW.canonical_vehicle_id
+            OR redirect.redirected_vehicle_id = NEW.redirected_vehicle_id
             OR redirect.canonical_vehicle_id = NEW.redirected_vehicle_id
-            OR redirect.canonical_vehicle_id = NEW.canonical_vehicle_id
     ) THEN
         RAISE EXCEPTION 'Redirect chains are not allowed; choose the existing canonical identity'
             USING ERRCODE = '23514';
