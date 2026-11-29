@@ -93,6 +93,48 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
     )
     assert specification.status_code == 201, specification.text
 
+    listed_brands = client.get("/api/v1/catalog/brands")
+    assert listed_brands.status_code == 200
+    assert any(row["brand_id"] == brand.json()["brand_id"] for row in listed_brands.json())
+
+    listed_aliases = client.get(
+        f"/api/v1/catalog/vehicle-concepts/{concept.json()['vehicle_concept_id']}/aliases"
+    )
+    assert listed_aliases.status_code == 200
+    assert listed_aliases.json() == []
+
+    listed_generations = client.get(
+        f"/api/v1/catalog/vehicle-concepts/{concept.json()['vehicle_concept_id']}/generations"
+    )
+    assert listed_generations.status_code == 200
+    assert any(row["generation_id"] == generation.json()["generation_id"] for row in listed_generations.json())
+
+    listed_specifications = client.get(
+        f"/api/v1/catalog/generations/{generation.json()['generation_id']}/specifications",
+        params={"jurisdiction_id": chile["jurisdiction_id"], "model_year": 2022},
+    )
+    assert listed_specifications.status_code == 200
+    assert any(
+        row["specification_id"] == specification.json()["specification_id"]
+        for row in listed_specifications.json()
+    )
+
+    catalog_attributes = client.get("/api/v1/catalog/attributes")
+    assert catalog_attributes.status_code == 200
+    assert any(row["attribute_code"] == "engine.displacement" for row in catalog_attributes.json())
+
+    specification_attributes = client.get(
+        f"/api/v1/catalog/specifications/{specification.json()['specification_id']}/attributes"
+    )
+    assert specification_attributes.status_code == 200
+    assert specification_attributes.json() == []
+
+    specification_powertrains = client.get(
+        f"/api/v1/catalog/specifications/{specification.json()['specification_id']}/powertrains"
+    )
+    assert specification_powertrains.status_code == 200
+    assert specification_powertrains.json() == []
+
     vehicle = client.post(
         "/api/v1/vehicles",
         json={
