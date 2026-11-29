@@ -119,6 +119,15 @@ def test_catalog_vehicle_evidence_authority_and_inventory_flow(api_client):
         for row in listed_specifications.json()
     )
 
+    unfiltered_specifications = client.get(
+        f"/api/v1/catalog/generations/{generation.json()['generation_id']}/specifications"
+    )
+    assert unfiltered_specifications.status_code == 200
+    assert any(
+        row["specification_id"] == specification.json()["specification_id"]
+        for row in unfiltered_specifications.json()
+    )
+
     catalog_attributes = client.get("/api/v1/catalog/attributes")
     assert catalog_attributes.status_code == 200
     assert any(row["attribute_code"] == "engine.displacement" for row in catalog_attributes.json())
