@@ -640,7 +640,13 @@ def test_vehicle_merge_and_mandate_activation_are_serialized(api_client):
     second = _intake(
         client,
         seller_token,
-        [{"identifier_type": "chassis_number", "issuing_authority": "Manufacturer", "value": chassis}],
+        [
+            {
+                "identifier_type": "chassis_number",
+                "issuing_authority": "Manufacturer",
+                "value": chassis,
+            }
+        ],
     )
     assert second.status_code == 201, second.text
     vehicle_b = second.json()["vehicle_id"]
@@ -651,7 +657,11 @@ def test_vehicle_merge_and_mandate_activation_are_serialized(api_client):
         seller_token,
         [
             {"identifier_type": "vin", "issuing_authority": "Manufacturer", "value": vin},
-            {"identifier_type": "chassis_number", "issuing_authority": "Manufacturer", "value": chassis},
+            {
+                "identifier_type": "chassis_number",
+                "issuing_authority": "Manufacturer",
+                "value": chassis,
+            },
         ],
     )
     assert conflict.status_code == 201, conflict.text
