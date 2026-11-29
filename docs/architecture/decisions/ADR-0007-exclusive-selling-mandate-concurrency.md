@@ -1,6 +1,6 @@
 # ADR-0007: Canonical-vehicle exclusivity for selling mandates
 
-- **Status:** Proposed for WP-06; database/application implementation pending
+- **Status:** Accepted; activation and identity-merge enforcement implemented in migrations 0019–0020
 - **Date:** 2026-11-29
 - **Scope:** Overlapping active selling mandates and their effect on inventory eligibility
 
@@ -80,6 +80,17 @@ A suspended or temporarily unavailable position does not release an active exclu
 
 A future offer/listing and reservation command must call the same current-authority eligibility policy before publication or commitment.
 
+### 7. Identity merges must preserve the invariant
+
+A reviewed identity merge changes the canonical key of every mandate attached to the redirected vehicle. It must not create a conflict that could not have been activated against one canonical vehicle.
+
+Before inserting a vehicle redirect, a database trigger must:
+- acquire the same transaction-scoped advisory locks used by mandate activation for both participating canonical vehicle IDs, in stable order;
+- compare active mandates on both sides using canonical identity resolution and their half-open validity ranges;
+- reject the redirect if any overlapping pair includes an exclusive mandate.
+
+The identity-merge API translates this database conflict into HTTP 409. The redirect, identity decision and resolution-case changes share one transaction, so a rejected merge leaves all three unchanged. The platform must not automatically revoke, rewrite or select a legally superior mandate. The relevant parties and reviewer must resolve the authority conflict before the merge can proceed.
+
 ## Consequences
 
 Positive:
@@ -91,7 +102,7 @@ Positive:
 
 Costs and remaining work:
 - The trigger and activation route must use the same canonical-key derivation and lock strategy.
-- Canonical vehicle merge operations should acquire compatible locks or explicitly reconcile mandate conflicts.
+- Existing historical conflicts, if any, require a one-time review before enabling enforcement on a populated production database.
 - Existing historical overlapping active mandates, if any, require a one-time review before enabling the constraint.
 - There is no automatic choice of which competing mandate is legitimate. Conflicts require platform review; the system must not silently revoke or rewrite either party's mandate.
 
@@ -105,6 +116,9 @@ Costs and remaining work:
 - Revoked/rejected/expired mandates do not block a later valid mandate.
 - An expired validity interval does not block a later non-overlapping mandate.
 - A historical vehicle alias and its canonical ID resolve to one conflict key.
+- A merge is rejected if it would combine overlapping active mandates where either is exclusive.
+- A merge may proceed when all overlapping mandates on the two identities are non-exclusive.
+- After a merge, activating an exclusive mandate through a historical vehicle alias still conflicts with an active non-exclusive mandate on the canonical vehicle.
 - Concurrent activations for the same canonical vehicle serialize and exactly one conflicting activation commits.
 - Direct database activation cannot bypass the rule.
 - Accepted principal-consented terms remain immutable.
