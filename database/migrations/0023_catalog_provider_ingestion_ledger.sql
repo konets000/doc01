@@ -44,7 +44,11 @@ CREATE TABLE catalog.data_provider (
             AND length(trim(policy_review_note)) >= 12
         )
     ),
-    CHECK (NOT enabled OR policy_status = 'approved')
+    CHECK (NOT enabled OR policy_status = 'approved'),
+    CHECK (
+        NOT attribution_required
+        OR (attribution_text IS NOT NULL AND length(trim(attribution_text)) > 0)
+    )
 );
 CREATE FUNCTION catalog.require_data_provider_entity_type() RETURNS TRIGGER
 LANGUAGE plpgsql AS $doc01_entity_guard$
@@ -86,7 +90,11 @@ CREATE TABLE catalog.provider_policy_history (
     license_valid_until TIMESTAMPTZ,
     reviewed_by UUID NOT NULL REFERENCES participants.participant(entity_id),
     reason TEXT NOT NULL CHECK (length(trim(reason)) >= 12),
-    recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK (
+        NOT attribution_required
+        OR (attribution_text IS NOT NULL AND length(trim(attribution_text)) > 0)
+    )
 );
 CREATE INDEX provider_policy_history_time_idx
     ON catalog.provider_policy_history (provider_id, recorded_at DESC);
