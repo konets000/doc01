@@ -15,6 +15,13 @@ services:
       timeout: 5s
       retries: 20
 
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["malware-scanning"]
+    expose:
+      - "3310"
+    restart: unless-stopped
+
   api:
     build: .
     environment:
@@ -44,3 +51,4 @@ services:
 
 volumes:
   doc01-postgres:
+  doc01-evidence:
