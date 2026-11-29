@@ -305,6 +305,9 @@ def activate_selling_authorization(
 ) -> dict:
     now = datetime.now(timezone.utc)
     with connection.transaction():
+        # Identity merges take the exclusive side of this gate before resolving
+        # canonical IDs; keep the mapping stable for the full activation.
+        connection.execute("SELECT pg_advisory_xact_lock_shared(0, 20070)")
         authorization = connection.execute(
             """
             SELECT authorization_id, vehicle_id, principal_party_id, authorized_party_id,

@@ -84,12 +84,14 @@ A future offer/listing and reservation command must call the same current-author
 
 A reviewed identity merge changes the canonical key of every mandate attached to the redirected vehicle. It must not create a conflict that could not have been activated against one canonical vehicle.
 
-Before inserting a vehicle redirect, a database trigger must:
-- acquire the same transaction-scoped advisory locks used by mandate activation for both participating canonical vehicle IDs, in stable order;
-- compare active mandates on both sides using canonical identity resolution and their half-open validity ranges;
-- reject the redirect if any overlapping pair includes an exclusive mandate.
+Mandate activation and identity merge use a transaction-scoped identity-mapping gate in addition to the per-canonical-vehicle conflict locks:
 
-The identity-merge API translates this database conflict into HTTP 409. The redirect, identity decision and resolution-case changes share one transaction, so a rejected merge leaves all three unchanged. The platform must not automatically revoke, rewrite or select a legally superior mandate. The relevant parties and reviewer must resolve the authority conflict before the merge can proceed.
+- Activation acquires the shared side of the gate before resolving the canonical vehicle ID. The API and database trigger then acquire the per-canonical-vehicle advisory lock and evaluate the exclusivity predicate.
+- A vehicle merge acquires the exclusive side before resolving either identity or taking vehicle-row locks. A database redirect trigger also takes this exclusive gate before resolving canonical groups and checking mandate conflicts.
+- The merge trigger locks both participating canonical vehicle IDs in stable order, compares active mandates on both sides using canonical identity resolution and half-open validity ranges, and rejects the redirect if any overlapping pair includes an exclusive mandate.
+- A waiting transaction cannot continue using a canonical ID resolved before another transaction changes the redirect graph.
+
+The identity-merge API translates a database conflict into HTTP 409. The redirect, identity decision and resolution-case changes share one transaction, so a rejected merge leaves all three unchanged. The platform must not automatically revoke, rewrite or select a legally superior mandate. The relevant parties and reviewer must resolve the authority conflict before the merge can proceed.
 
 ## Consequences
 

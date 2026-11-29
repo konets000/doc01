@@ -1029,6 +1029,8 @@ def merge_vehicle_identities(
         raise HTTPException(status_code=422, detail="A vehicle cannot be redirected to itself.")
 
     with connection.transaction():
+        # Exclude mandate activation while the canonical identity graph changes.
+        connection.execute("SELECT pg_advisory_xact_lock(0, 20070)")
         case, _ = _load_case_for_decision(connection, case_id)
         if case["case_status"] in {"resolved_match", "resolved_new", "closed"}:
             raise HTTPException(status_code=409, detail="This vehicle resolution case is already closed.")

@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Barrier
 from uuid import uuid4
 
 import psycopg
@@ -616,6 +618,145 @@ def test_conflicting_verified_identifiers_require_explicit_redirect_decision(api
         "vin",
         "chassis_number",
     }
+
+
+def test_vehicle_merge_and_mandate_activation_are_serialized(api_client):
+    client = api_client
+    seller_id, seller_token = _actor(f"Concurrent merge seller {uuid4()}")
+    principal_id, principal_token = _actor(f"Concurrent merge principal {uuid4()}")
+    _, reviewer_token = _actor(f"Concurrent merge reviewer {uuid4()}", ["platform:verify"])
+
+    vin = f"1HGCM82633A{uuid4().hex[:6].upper()}"
+    chassis = f"CHASSIS{uuid4().hex[:8].upper()}"
+    first = _intake(
+        client,
+        seller_token,
+        [{"identifier_type": "vin", "issuing_authority": "Manufacturer", "value": vin}],
+    )
+    assert first.status_code == 201, first.text
+    vehicle_a = first.json()["vehicle_id"]
+    _verify_identifier(client, vehicle_a, seller_token, reviewer_token, "vin", vin)
+
+    second = _intake(
+        client,
+        seller_token,
+        [
+            {
+                "identifier_type": "chassis_number",
+                "issuing_authority": "Manufacturer",
+                "value": chassis,
+            }
+        ],
+    )
+    assert second.status_code == 201, second.text
+    vehicle_b = second.json()["vehicle_id"]
+    _verify_identifier(client, vehicle_b, seller_token, reviewer_token, "chassis_number", chassis)
+
+    conflict = _intake(
+        client,
+        seller_token,
+        [
+            {"identifier_type": "vin", "issuing_authority": "Manufacturer", "value": vin},
+            {
+                "identifier_type": "chassis_number",
+                "issuing_authority": "Manufacturer",
+                "value": chassis,
+            },
+        ],
+    )
+    assert conflict.status_code == 201, conflict.text
+    assert conflict.json()["resolution"] == "conflict"
+    case_id = conflict.json()["resolution_case_id"]
+
+    _create_selling_authorization(
+        client,
+        vehicle_a,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=True,
+    )
+    pending_authorization_id, evidence_assertion_id = _create_selling_authorization(
+        client,
+        vehicle_b,
+        seller_id,
+        seller_token,
+        principal_id,
+        principal_token,
+        reviewer_token,
+        exclusive=False,
+        activate=False,
+    )
+
+    merge_payload = {
+        "redirected_vehicle_id": vehicle_b,
+        "canonical_vehicle_id": vehicle_a,
+        "rationale": "Concurrent merge and activation must serialize on canonical identity.",
+    }
+    start = Barrier(2)
+
+    def activate_alias():
+        start.wait(timeout=10)
+        return client.post(
+            f"/api/v1/selling-authorizations/{pending_authorization_id}/activate",
+            json={
+                "evidence_assertion_id": evidence_assertion_id,
+                "review_note": "The signed mandate evidence and principal consent were reviewed.",
+            },
+            headers=_headers(reviewer_token),
+        )
+
+    def merge_alias():
+        start.wait(timeout=10)
+        return client.post(
+            f"/api/v1/vehicle-resolution-cases/{case_id}/merge",
+            json=merge_payload,
+            headers=_headers(reviewer_token),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        activation_future = executor.submit(activate_alias)
+        merge_future = executor.submit(merge_alias)
+        activation_result = activation_future.result(timeout=30)
+        merge_result = merge_future.result(timeout=30)
+
+    # Exactly one operation wins. If activation wins, the merge trigger sees
+    # the new active mandate and rejects; if merge wins, activation resolves
+    # the alias to the canonical vehicle and rejects against the active mandate.
+    assert {activation_result.status_code, merge_result.status_code} == {200, 409}, (
+        activation_result.text,
+        merge_result.text,
+    )
+
+    with psycopg.connect(get_settings().database_url) as connection:
+        conflicting_pairs = connection.execute(
+            """
+            SELECT count(*)
+              FROM ownership.selling_authorization first
+              JOIN ownership.selling_authorization second
+                ON second.authorization_id > first.authorization_id
+             WHERE first.authorization_status = 'active'
+               AND second.authorization_status = 'active'
+               AND first.valid_during && second.valid_during
+               AND (first.exclusive OR second.exclusive)
+               AND identity.resolve_canonical_vehicle_id(first.vehicle_id)
+                   = identity.resolve_canonical_vehicle_id(second.vehicle_id)
+            """
+        ).fetchone()[0]
+    assert conflicting_pairs == 0
+
+    canonical_b = client.get(
+        f"/api/v1/vehicle-identities/{vehicle_b}/canonical",
+        headers=_headers(reviewer_token),
+    )
+    assert canonical_b.status_code == 200, canonical_b.text
+    if merge_result.status_code == 200:
+        assert canonical_b.json()["canonical_vehicle_id"] == vehicle_a
+    else:
+        assert activation_result.status_code == 200
+        assert canonical_b.json()["canonical_vehicle_id"] == vehicle_b
 
 
 def test_vehicle_intake_rejects_invalid_vin_and_duplicate_normalized_identifiers(api_client):
