@@ -314,8 +314,8 @@ def list_vehicle_concept_aliases(
         SELECT alias_id, alias, jurisdiction_id, language_tag, source_note
           FROM catalog.vehicle_concept_alias
          WHERE vehicle_concept_id = %s
-           AND (%s IS NULL OR jurisdiction_id IS NULL OR jurisdiction_id = %s)
-           AND (%s IS NULL OR language_tag IS NULL OR lower(language_tag) = lower(%s))
+           AND (%s::UUID IS NULL OR jurisdiction_id IS NULL OR jurisdiction_id = %s)
+           AND (%s::TEXT IS NULL OR language_tag IS NULL OR lower(language_tag) = lower(%s))
          ORDER BY jurisdiction_id NULLS FIRST, lower(alias)
          LIMIT %s
         """,
@@ -365,8 +365,8 @@ def list_specifications(
                production_during::text AS production_during
           FROM catalog.vehicle_specification
          WHERE generation_id = %s
-           AND (%s IS NULL OR jurisdiction_id = %s)
-           AND (%s IS NULL OR model_year = %s)
+           AND (%s::UUID IS NULL OR jurisdiction_id = %s)
+           AND (%s::INTEGER IS NULL OR model_year = %s)
          ORDER BY model_year, variant_code
          LIMIT %s
         """,
