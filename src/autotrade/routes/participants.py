@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from psycopg import Connection
-from psycopg.errors import CheckViolation, ForeignKeyViolation, UniqueViolation
+from psycopg.errors import CheckViolation, ExclusionViolation, ForeignKeyViolation, UniqueViolation
 
 from autotrade.auth import Actor, get_current_actor, require_organization_permission
 from autotrade.db import get_connection
@@ -245,8 +245,8 @@ def invite_organization_member(
             )
     except (CheckViolation, ForeignKeyViolation) as exc:
         raise HTTPException(status_code=422, detail="The invitation violates membership invariants.") from exc
-    except UniqueViolation as exc:
-        raise HTTPException(status_code=409, detail="An active grant or membership already exists.") from exc
+    except (ExclusionViolation, UniqueViolation) as exc:
+        raise HTTPException(status_code=409, detail="An active invitation, grant or membership already exists.") from exc
 
     return {
         "invitation_id": str(invitation_id),
@@ -478,19 +478,20 @@ def revoke_organization_membership(
             """,
             (now, now, actor.participant_id, body.reason, membership_id),
         )
-        connection.execute(
+        revoked_invitations = connection.execute(
             """
-            UPDATE participants.role_grant
-               SET revoked_at = %s,
+            UPDATE participants.organization_membership_invitation
+               SET invitation_status = 'revoked',
+                   revoked_at = %s,
                    revoked_by = %s,
                    revocation_reason = %s
-             WHERE participant_id = %s
-               AND scope_type = 'organization'
-               AND scope_id = %s
-               AND revoked_at IS NULL
+             WHERE organization_id = %s
+               AND invited_by = %s
+               AND invitation_status = 'pending'
+            RETURNING invitation_id
             """,
-            (now, actor.participant_id, body.reason, membership["person_id"], organization_id),
-        )
+            (now, actor.participant_id, body.reason, organization_id, membership["person_id"]),
+        ).fetchall()
         record_event(
             connection,
             event_type="participants.organization_membership.revoked",
@@ -501,6 +502,7 @@ def revoke_organization_membership(
                 "membership_id": str(membership_id),
                 "person_id": str(membership["person_id"]),
                 "reason": body.reason,
+                "revoked_pending_invitations": [str(row["invitation_id"]) for row in revoked_invitations],
             },
         )
 
