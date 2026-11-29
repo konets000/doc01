@@ -179,3 +179,70 @@ class SellingAuthorizationResponse(APIModel):
 
 class ResourceAccessRevoke(APIModel):
     reason: str = Field(min_length=12, max_length=2000)
+
+
+VehicleIdentifierKind = Literal[
+    "vin",
+    "chassis_number",
+    "registration_plate",
+    "engine_number",
+    "provider_id",
+    "other",
+]
+
+
+class VehicleIntakeIdentifier(APIModel):
+    identifier_type: VehicleIdentifierKind
+    issuing_authority: str = Field(min_length=1, max_length=160)
+    jurisdiction_id: UUID | None = None
+    value: str = Field(min_length=1, max_length=160)
+
+
+class VehicleResolutionIntake(APIModel):
+    input_channel: Literal[
+        "manual", "dealer_feed", "registry", "marketplace", "inspection", "import", "other"
+    ] = "manual"
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
+    specification_id: UUID | None = None
+    identifiers: list[VehicleIntakeIdentifier] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def validate_intake(self) -> "VehicleResolutionIntake":
+        keys = [
+            (
+                item.identifier_type,
+                item.issuing_authority.strip().casefold(),
+                item.jurisdiction_id,
+                item.value.strip().casefold(),
+            )
+            for item in self.identifiers
+        ]
+        if len(set(keys)) != len(keys):
+            raise ValueError("Vehicle intake cannot contain duplicate identifiers.")
+        return self
+
+
+class IdentityResolutionDecisionCreate(APIModel):
+    outcome: Literal["matched_existing", "created_new", "unresolved", "conflict", "rejected"]
+    selected_vehicle_id: UUID | None = None
+    rationale: str = Field(min_length=12, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_decision(self) -> "IdentityResolutionDecisionCreate":
+        if self.outcome == "matched_existing" and self.selected_vehicle_id is None:
+            raise ValueError("matched_existing requires selected_vehicle_id.")
+        if self.outcome != "matched_existing" and self.selected_vehicle_id is not None:
+            raise ValueError("selected_vehicle_id is only valid for matched_existing.")
+        return self
+
+
+class VehicleIdentityMergeCreate(APIModel):
+    redirected_vehicle_id: UUID
+    canonical_vehicle_id: UUID
+    rationale: str = Field(min_length=12, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_merge(self) -> "VehicleIdentityMergeCreate":
+        if self.redirected_vehicle_id == self.canonical_vehicle_id:
+            raise ValueError("A vehicle cannot be redirected to itself.")
+        return self
