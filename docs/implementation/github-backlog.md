@@ -1,25 +1,25 @@
 # GitHub implementation backlog
 
-This issue index tracks the work packages in [the marketplace completion plan](marketplace-completion-plan.md). Issue descriptions contain scope, dependencies and acceptance criteria.
+This is the work-package index. The current baseline and delivered slices are documented in [the main-branch audit](../audits/2026-11-current-main-audit.md). Work-package definitions and acceptance criteria remain in the [completion plan](marketplace-completion-plan.md).
 
-## P0 — Release A
+## P0 — foundation and Release A
 
-| Work package | Issue | Purpose |
+| Work package | Issue | Current interpretation |
 |---|---|---|
-| WP-00 | [#18 — CI-gated engineering and release discipline](https://github.com/konets000/doc01/issues/18) | Keep main reproducible and releases testable |
-| WP-01 | [#2 — Participant, organization and scoped authorization](https://github.com/konets000/doc01/issues/2) | Membership, roles, mandate consent and reviewer separation |
-| WP-02 | [#3 — Passport access and privacy](https://github.com/konets000/doc01/issues/3) | Current authorization and safe data projections |
-| WP-03 | [#4 — Evidence ingestion and verification](https://github.com/konets000/doc01/issues/4) | Secure artifacts, source provenance and evidence-backed verification |
-| WP-04 | [#5 — Vehicle identity resolution](https://github.com/konets000/doc01/issues/5) | Candidate matching, human review and safe merge |
-| WP-05 | [#6 — Catalog stewardship and provider ingestion](https://github.com/konets000/doc01/issues/6) | Governed global catalog and reconciliation |
-| WP-06 | [#7 — Inventory lifecycle](https://github.com/konets000/doc01/issues/7) | Availability, close/suspend and authority-revocation propagation |
-| WP-07 | [#8 — Outbox, integrations and production operations](https://github.com/konets000/doc01/issues/8) | Reliable event delivery, workers and operational readiness |
-| WP-08 | [#9 — Seller supply, offers and listings](https://github.com/konets000/doc01/issues/9) | Commercial supply and publication |
-| WP-09 | [#10 — Buyer, seller and administration web application](https://github.com/konets000/doc01/issues/10) | Responsive user-facing product |
-| WP-10 | [#11 — Buyer intent and discovery](https://github.com/konets000/doc01/issues/11) | Search, matching and explanation |
-| WP-11 | [#12 — Messaging and negotiation](https://github.com/konets000/doc01/issues/12) | Inquiries, secure communication and proposals |
-| WP-12 | [#13 — Reservations and transaction orchestration](https://github.com/konets000/doc01/issues/13) | Concurrency-safe holds, agreements and due diligence |
-| WP-13 | [#14 — Payments, handover and transfer](https://github.com/konets000/doc01/issues/14) | Complete the purchase journey |
+| WP-00 | [#18 — CI-gated engineering and release discipline](https://github.com/konets000/doc01/issues/18) | Immediate: migration upgrades, API conventions, domain tests, security checks and release gates |
+| WP-01 | [#2 — Participant, organization and scoped authorization](https://github.com/konets000/doc01/issues/2) | Initial slice merged in PR #20; track production bootstrap/recovery, organization representation, invitation delivery and remaining permission tests |
+| WP-02 | [#3 — Passport access and privacy](https://github.com/konets000/doc01/issues/3) | Initial slice merged in PR #21; track public listing disclosure projections and professional resource scopes |
+| WP-03 | [#4 — Evidence ingestion and verification](https://github.com/konets000/doc01/issues/4) | Initial slice merged in PR #22; track production object storage, third-party grants, provider ingestion, retention/legal hold and scanner operations |
+| WP-04 | [#5 — Vehicle identity resolution](https://github.com/konets000/doc01/issues/5) | Initial slice merged in PR #23; track registry/manufacturer adapters, jurisdiction rules, empirical calibration, dual review and canonical-ID adoption |
+| WP-05 | [#6 — Catalog stewardship and provider ingestion](https://github.com/konets000/doc01/issues/6) | Next domain work: governed catalog, provenance, import and reconciliation |
+| WP-06 | [#7 — Inventory lifecycle](https://github.com/konets000/doc01/issues/7) | Next domain work: state transitions, availability and authority-revocation effects |
+| WP-07 | [#8 — Outbox, integrations and production operations](https://github.com/konets000/doc01/issues/8) | Required before public operation and external side effects |
+| WP-08 | [#9 — Seller supply, offers and listings](https://github.com/konets000/doc01/issues/9) | Commercial supply: offer versions and channel publication |
+| WP-09 | [#10 — Buyer, seller and administration web application](https://github.com/konets000/doc01/issues/10) | Responsive product; journey prototypes can start as contracts stabilize |
+| WP-10 | [#11 — Buyer intent and discovery](https://github.com/konets000/doc01/issues/11) | Buyer constraints, search eligibility, ranking and explanation |
+| WP-11 | [#12 — Messaging and negotiation](https://github.com/konets000/doc01/issues/12) | Inquiries, conversations, proposals and counterproposals |
+| WP-12 | [#13 — Reservations and transaction orchestration](https://github.com/konets000/doc01/issues/13) | Atomic holds, agreements and due diligence |
+| WP-13 | [#14 — Payments, handover and transfer](https://github.com/konets000/doc01/issues/14) | Provider integration and completion of the purchase journey |
 
 ## P1/P2 — Release B
 
@@ -27,14 +27,15 @@ This issue index tracks the work packages in [the marketplace completion plan](m
 |---|---|---|
 | WP-14 | [#15 — Trust, fraud and market intelligence](https://github.com/konets000/doc01/issues/15) | Risk review, valuations and market history |
 | WP-15 | [#16 — Technical knowledge network](https://github.com/konets000/doc01/issues/16) | Components, compatibility, diagnostics and repair knowledge |
-| WP-16 | [#17 — International market packs and advanced intelligence](https://github.com/konets000/doc01/issues/17) | Jurisdiction expansion and predictive capabilities |
+| WP-16 | [#17 — International market packs and advanced intelligence](https://github.com/konets000/doc01/issues/17) | Jurisdiction expansion and measured predictive capabilities |
 
-## Execution notes
+## Execution rules
 
-- Start with WP-00 through WP-04. These establish the release discipline, access policy, evidence and identity contracts that the remaining marketplace depends on.
-- WP-05 and WP-06 follow the permission and evidence contracts; WP-07 must be in place before public operation and external side effects.
-- WP-08 starts the commercial marketplace. WP-09 can proceed once backend contracts for the relevant screens stabilize.
-- WP-10 through WP-13 form the buyer-to-completion journey.
-- WP-14 through WP-16 are not prerequisites for the initial functional marketplace, but they are required to realize the broader automotive-exchange vision.
+- Do not repeat the initial implementation delivered by PRs #20–23. Keep issues #2–5 open only for the residual scopes described above.
+- WP-00 starts immediately. WP-05 and WP-06 are the next domain implementations and can proceed in parallel after respecting existing permission/evidence/identity contracts.
+- WP-07 is required before public operation and external side effects.
+- WP-08 establishes commercial supply. WP-09 can build the product shell and seller journey as API contracts stabilize.
+- WP-10 through WP-13 complete the buyer-to-transaction journey.
+- WP-14 through WP-16 deepen the exchange after operational marketplace data exists.
 
-Do not close an issue merely because tables, endpoints or screens exist. Use its acceptance criteria and the definition of done in the completion plan.
+Do not close an issue because tables, endpoints or screens exist. Use its acceptance criteria and the definition of done in the completion plan.
